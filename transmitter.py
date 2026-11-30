@@ -957,6 +957,8 @@ class TxityTransmitter:
         if selected_simtx_enabled:
             if self.simtx_account is None or not self.simtx_account.connected:
                 raise ValueError("Sign in to SimTX before enabling its output.")
+            if selected_mode in {"CW", "DRM", "RADE"} or str(config.get("mode") or "").upper() == "CW":
+                raise ValueError("SimTX audio output requires a standard audio mode; CW, DRM, and RADE are not supported by this output.")
             for key in ("server_id", "station_id", "frequency_hz"):
                 if not selected_simtx_settings.get(key):
                     raise ValueError(f"Choose a SimTX {key.replace('_', ' ')}.")
@@ -1137,6 +1139,7 @@ class TxityTransmitter:
             simtx_worker = SimTxOutputWorker(
                 self.simtx_account, simtx_settings, simtx_audio_queue,
                 self.events, self._stop_event,
+                on_activity=lambda: announce_transmission_active("SimTX output is active."),
             )
             simtx_worker.start()
         icecast_broadcaster: IcecastBroadcaster | None = None
@@ -1191,6 +1194,28 @@ class TxityTransmitter:
             with nfm_modulator_lock:
                 return nfm_modulator.process(samples)
 
+        simtx_audio_carry = bytearray()
+
+        def enqueue_simtx_audio_samples(samples) -> None:
+            import numpy as np
+            pcm = np.asarray(samples, dtype="<f4").reshape(-1)
+            if pcm.size:
+                simtx_audio_carry.extend(pcm.tobytes())
+            while len(simtx_audio_carry) >= FRAME_BYTES:
+                frame = bytes(simtx_audio_carry[:FRAME_BYTES])
+                del simtx_audio_carry[:FRAME_BYTES]
+                try:
+                    simtx_audio_queue.put_nowait(frame)
+                except queue.Full:
+                    try:
+                        simtx_audio_queue.get_nowait()
+                    except queue.Empty:
+                        pass
+                    try:
+                        simtx_audio_queue.put_nowait(frame)
+                    except queue.Full:
+                        pass
+
         def enqueue_transport_audio_samples(
             samples,
             *,
@@ -1209,7 +1234,7 @@ class TxityTransmitter:
             while len(carry) >= FRAME_BYTES:
                 frame = bytes(carry[:FRAME_BYTES])
                 del carry[:FRAME_BYTES]
-                if simtx_worker is not None:
+                if simtx_worker is not None and nfm_modulator is None:
                     try:
                         simtx_audio_queue.put_nowait(frame)
                     except queue.Full:
@@ -1287,6 +1312,8 @@ class TxityTransmitter:
                     )
                 return
 
+            if pcm.size and simtx_worker is not None and nfm_modulator is not None:
+                enqueue_simtx_audio_samples(pcm)
             if pcm.size and nfm_modulator is not None:
                 pcm = modulate_nfm_samples(pcm)
             enqueue_transport_audio_samples(
