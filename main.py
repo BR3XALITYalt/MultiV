@@ -40,6 +40,7 @@ from drm_support import (
     prepare_drm_encoder,
 )
 from nfm_modulator import NFM_PROFILES, NFM_DEFAULT_PROFILE
+from simtx_account import SimTxAccountManager
 from transmitter import (
     TxityTransmitter,
     apply_nfm_transport,
@@ -112,6 +113,7 @@ def build_app() -> None:
     from multiv_theme import apply_ttkbootstrap_theme, register_ttkbootstrap_themes
     client = TxityClient()
     auth_manager = DiscordAuthManager(client.events)
+    simtx_account = SimTxAccountManager(client.events)
     transmitter = TxityTransmitter(client, client.events)
 
     theme_mode = "dark"
@@ -228,6 +230,12 @@ def build_app() -> None:
     connection_var = tk.StringVar(root, "Disconnected")
     account_var = tk.StringVar(root, "Not signed in to Discord")
     auth_status_var = tk.StringVar(root, "Checking TXITY server configuration...")
+    simtx_account_var = tk.StringVar(root, "Checking saved SimTX sign-in...")
+    simtx_auth_status_var = tk.StringVar(root, "Checking the operating-system credential store.")
+    simtx_device_code_var = tk.StringVar(root, "")
+    simtx_directory_var = tk.StringVar(root, "SimTX servers and stations have not been loaded.")
+    simtx_login_state = {"verification_uri": "", "authorizing": False}
+    simtx_widgets: dict[str, Any] = {}
     station_status_var = tk.StringVar(root, "Waiting for TXITY station data.")
     station_count_var = tk.StringVar(root, "0 stations")
 
@@ -963,6 +971,91 @@ def build_app() -> None:
             return
         auth_manager.start_login()
 
+    def update_simtx_controls() -> None:
+        connected = simtx_account.connected
+        authorizing = bool(simtx_login_state["authorizing"])
+        has_code = bool(simtx_device_code_var.get().strip())
+        states = {
+            "login": "disabled" if connected or authorizing else "normal",
+            "disconnect": "normal" if connected else "disabled",
+            "refresh": "normal" if connected else "disabled",
+            "open": "normal" if simtx_login_state["verification_uri"] else "disabled",
+            "copy": "normal" if has_code else "disabled",
+            "cancel": "normal" if authorizing else "disabled",
+        }
+        for name, state in states.items():
+            widget = simtx_widgets.get(name)
+            if widget is None:
+                continue
+            try:
+                if widget.winfo_exists():
+                    widget.configure(state=state)
+            except tk.TclError:
+                pass
+
+    def on_simtx_sign_in() -> None:
+        if simtx_account.connected:
+            return
+        simtx_login_state["authorizing"] = True
+        simtx_auth_status_var.set("Requesting a SimTX device authorization code...")
+        update_simtx_controls()
+        try:
+            simtx_account.start_login()
+        except Exception as exc:
+            simtx_login_state["authorizing"] = False
+            simtx_auth_status_var.set(safe_error_text(str(exc), 800))
+            update_simtx_controls()
+
+    def open_simtx_approval_page() -> None:
+        uri = str(simtx_login_state.get("verification_uri") or "")
+        if not uri:
+            return
+        try:
+            opened = webbrowser.open(uri)
+        except Exception:
+            opened = False
+        if not opened:
+            simtx_auth_status_var.set(
+                "The browser could not be opened automatically. Use the approval link from the device-code prompt."
+            )
+
+    def copy_simtx_device_code() -> None:
+        code = simtx_device_code_var.get().strip()
+        if not code:
+            return
+        try:
+            root.clipboard_clear()
+            root.clipboard_append(code)
+            root.update_idletasks()
+            simtx_auth_status_var.set("SimTX approval code copied.")
+        except tk.TclError:
+            simtx_auth_status_var.set("Could not copy the SimTX approval code.")
+
+    def cancel_simtx_sign_in() -> None:
+        if not simtx_login_state["authorizing"]:
+            return
+        simtx_auth_status_var.set("Cancelling SimTX sign-in...")
+        simtx_account.cancel_login()
+
+    def refresh_simtx_directory() -> None:
+        if not simtx_account.connected:
+            return
+        simtx_auth_status_var.set("Refreshing SimTX servers and stations...")
+        if simtx_account.refresh_directory() is None:
+            simtx_auth_status_var.set("A SimTX directory refresh is already running.")
+
+    def disconnect_simtx() -> None:
+        simtx_login_state["authorizing"] = False
+        simtx_login_state["verification_uri"] = ""
+        simtx_device_code_var.set("")
+        simtx_auth_status_var.set("Removing the saved SimTX sign-in...")
+        update_simtx_controls()
+        try:
+            simtx_account.sign_out()
+        except Exception as exc:
+            simtx_auth_status_var.set(safe_error_text(str(exc), 800))
+            update_simtx_controls()
+
     def disconnect_discord() -> None:
         nonlocal discord_authenticated, current_page
         pending_live_apply = live_reconfigure_state.get("after_id")
@@ -1012,6 +1105,7 @@ def build_app() -> None:
         client.disconnect()
         save_tx_settings_now()
         auth_manager.close()
+        simtx_account.close()
         root.destroy()
 
     def restore_from_tray() -> None:
@@ -4880,71 +4974,158 @@ def build_app() -> None:
         else:
             update_install_button.configure(state="disabled")
 
-    def show_discord(parent: ttk.Frame) -> None:
-        page = ttk.Frame(parent)
-        page.pack(fill="both", expand=True)
-
+    def show_accounts(parent: ttk.Frame) -> None:
+        page, _canvas = create_scrollable_page(parent)
         make_label(
             page,
-            "Discord account",
-            font=("Segoe UI", 25, "bold"),
-        ).pack(anchor="w", pady=(8, 18))
-
-        card = make_card(page, padding=16)
-        card.pack(fill="x")
-
+            "Accounts",
+            font=("Segoe UI", 27, "bold"),
+        ).pack(anchor="w", pady=(6, 2))
         make_label(
-            card,
+            page,
+            "Manage the separate identities used by each simulator.",
+            font=("Segoe UI", 10, "normal"),
+            color=palette["mutedForeground"],
+        ).pack(anchor="w", pady=(0, 18))
+
+        txity_card = make_card(page, padding=16)
+        txity_card.pack(fill="x", pady=(0, 14))
+        make_label(
+            txity_card,
+            "TXITY account",
+            font=("Segoe UI", 17, "bold"),
+        ).pack(anchor="w", pady=(0, 8))
+        make_label(
+            txity_card,
             variable=account_var,
-            font=("Segoe UI", 15, "bold"),
-            
+            font=("Segoe UI", 12, "bold"),
         ).pack(anchor="w")
-
         make_label(
-            card,
+            txity_card,
             variable=auth_status_var,
             font=("Segoe UI", 10, "normal"),
             color=palette["mutedForeground"],
-            
             wraplength=780,
-        ).pack(anchor="w", pady=(10, 18))
-
-        buttons = ttk.Frame(card)
-        buttons.pack(anchor="w")
+        ).pack(anchor="w", pady=(8, 16))
+        txity_buttons = ttk.Frame(txity_card)
+        txity_buttons.pack(anchor="w")
         make_button(
-            buttons,
+            txity_buttons,
             "Sign in with Discord",
             on_sign_in,
             kind="primary",
         ).pack(side="left", padx=(0, 8))
         make_button(
-            buttons,
+            txity_buttons,
             "Disconnect Discord",
             disconnect_discord,
             kind="tonal",
         ).pack(side="left")
-
-        description = (
-            "MultiV uses TXITY's official Discord sign-in flow. Your website session "
-            "uses a separate browser profile. MultiV checks it each time the "
-            "desktop app starts. MultiV saves the TXITY session token in its per-user "
-            "configuration folder so headless mode can use it."
-        )
         make_label(
-            card,
-            description,
+            txity_card,
+            "TXITY authentication is handled by TXITY's official Discord sign-in page.",
             font=("Segoe UI", 9, "normal"),
             color=palette["mutedForeground"],
-            
             wraplength=780,
-        ).pack(anchor="w", pady=(22, 0))
-
-        make_label(
-            page,
-            f"Server: {BASE_URL}",
-            font=("Segoe UI", 9, "normal"),
-            color=palette["accent"],
         ).pack(anchor="w", pady=(18, 0))
+
+        simtx_card = make_card(page, padding=16)
+        simtx_card.pack(fill="x")
+        make_label(
+            simtx_card,
+            "SimTX account",
+            font=("Segoe UI", 17, "bold"),
+        ).pack(anchor="w", pady=(0, 8))
+        make_label(
+            simtx_card,
+            variable=simtx_account_var,
+            font=("Segoe UI", 12, "bold"),
+        ).pack(anchor="w")
+        make_label(
+            simtx_card,
+            variable=simtx_auth_status_var,
+            font=("Segoe UI", 10, "normal"),
+            color=palette["mutedForeground"],
+            wraplength=780,
+        ).pack(anchor="w", pady=(8, 14))
+
+        code_frame = ttk.Frame(simtx_card)
+        code_frame.pack(fill="x", pady=(0, 10))
+        make_label(
+            code_frame,
+            variable=simtx_device_code_var,
+            font=("Consolas", 21, "bold"),
+            color=palette["accent"],
+        ).pack(side="left", padx=(0, 16))
+        code_buttons = ttk.Frame(code_frame)
+        code_buttons.pack(side="left", anchor="center")
+        simtx_widgets["copy"] = make_button(
+            code_buttons,
+            "Copy code",
+            copy_simtx_device_code,
+            kind="tonal",
+        )
+        simtx_widgets["copy"].pack(side="left", padx=(0, 6))
+        simtx_widgets["open"] = make_button(
+            code_buttons,
+            "Open approval page",
+            open_simtx_approval_page,
+            kind="tonal",
+        )
+        simtx_widgets["open"].pack(side="left")
+
+        simtx_buttons = ttk.Frame(simtx_card)
+        simtx_buttons.pack(anchor="w", pady=(0, 14))
+        simtx_widgets["login"] = make_button(
+            simtx_buttons,
+            "Sign in with SimTX",
+            on_simtx_sign_in,
+            kind="primary",
+        )
+        simtx_widgets["login"].pack(side="left", padx=(0, 8))
+        simtx_widgets["cancel"] = make_button(
+            simtx_buttons,
+            "Cancel sign-in",
+            cancel_simtx_sign_in,
+            kind="tonal",
+        )
+        simtx_widgets["cancel"].pack(side="left", padx=(0, 8))
+        simtx_widgets["refresh"] = make_button(
+            simtx_buttons,
+            "Refresh account data",
+            refresh_simtx_directory,
+            kind="tonal",
+        )
+        simtx_widgets["refresh"].pack(side="left", padx=(0, 8))
+        simtx_widgets["disconnect"] = make_button(
+            simtx_buttons,
+            "Disconnect SimTX",
+            disconnect_simtx,
+            kind="tonal",
+        )
+        simtx_widgets["disconnect"].pack(side="left")
+        make_label(
+            simtx_card,
+            variable=simtx_directory_var,
+            font=("Segoe UI", 9, "normal"),
+            color=palette["mutedForeground"],
+            wraplength=780,
+        ).pack(anchor="w", pady=(4, 12))
+        make_label(
+            simtx_card,
+            "MultiV requests the game.transmit permission only. The short-lived access credential stays in memory; the rotating refresh credential is stored in the operating-system credential manager. You can revoke this device from your SimTX account page.",
+            font=("Segoe UI", 9, "normal"),
+            color=palette["mutedForeground"],
+            wraplength=780,
+        ).pack(anchor="w", pady=(6, 0))
+        make_label(
+            simtx_card,
+            "This adds SimTX account access and directory discovery. The main Transmit page still uses TXITY; SimTX audio transmission is a separate integration step.",
+            font=("Segoe UI", 9, "normal"),
+            color=palette["mutedForeground"],
+            wraplength=780,
+        ).pack(anchor="w", pady=(10, 0))
+        update_simtx_controls()
 
     def build_shell() -> None:
         nonlocal shell_frame, content_frame, nav_frame, station_cards_frame
@@ -5009,7 +5190,7 @@ def build_app() -> None:
             page_canvases["transmit"] = active_scroll_canvas
             page_frames["transmit"].update_idletasks()
             active_scroll_canvas = None
-            show_discord(page_frames["discord"])
+            show_accounts(page_frames["discord"])
             page_canvases["discord"] = active_scroll_canvas
             page_frames["discord"].update_idletasks()
             active_scroll_canvas = None
@@ -5023,7 +5204,7 @@ def build_app() -> None:
             shell_built = True
 
         requested = current_page
-        if not discord_authenticated and requested not in {"settings", "gate"}:
+        if not discord_authenticated and requested not in {"settings", "gate", "discord"}:
             requested = "gate"
         if requested not in page_frames:
             requested = "transmit" if discord_authenticated else "gate"
@@ -5560,6 +5741,101 @@ def build_app() -> None:
                 station_status_var.set(details)
                 update_station_tree()
 
+            elif kind == "simtx_restore_missing":
+                simtx_account_var.set("Not connected to SimTX")
+                simtx_auth_status_var.set("No saved SimTX sign-in was found. Sign in to connect this account.")
+                update_simtx_controls()
+
+            elif kind == "simtx_restore_expired":
+                simtx_account_var.set("Not connected to SimTX")
+                simtx_auth_status_var.set(str(event.get("text") or "The saved SimTX sign-in is no longer valid."))
+                update_simtx_controls()
+
+            elif kind == "simtx_authorization":
+                simtx_login_state["verification_uri"] = str(event.get("verification_uri") or "")
+                simtx_device_code_var.set(str(event.get("user_code") or ""))
+                expires = max(1, int(event.get("expires_in") or 600))
+                simtx_auth_status_var.set(
+                    f"Approve the sign-in in your browser. This code expires in about {expires // 60} minutes."
+                )
+                update_simtx_controls()
+                try:
+                    if simtx_login_state["verification_uri"]:
+                        webbrowser.open(str(simtx_login_state["verification_uri"]))
+                except Exception:
+                    pass
+
+            elif kind == "simtx_waiting":
+                interval = max(1, int(event.get("interval") or 5))
+                simtx_auth_status_var.set(
+                    f"Waiting for approval from SimTX. Checking again in {interval} seconds..."
+                )
+
+            elif kind == "simtx_signed_in":
+                simtx_login_state["authorizing"] = False
+                simtx_login_state["verification_uri"] = ""
+                simtx_device_code_var.set("")
+                simtx_account_var.set("Connected to SimTX")
+                restored = event.get("restored") is True
+                simtx_auth_status_var.set(
+                    "Saved SimTX sign-in restored."
+                    if restored
+                    else "SimTX sign-in completed."
+                )
+                update_simtx_controls()
+
+            elif kind == "simtx_directory":
+                servers = event.get("servers") if isinstance(event.get("servers"), list) else []
+                stations = event.get("stations") if isinstance(event.get("stations"), list) else []
+                server_lines = [
+                    f"  {item.get('display_name') or item.get('server_id')} - "
+                    f"{item.get('host')}:{item.get('port')}"
+                    for item in servers
+                    if isinstance(item, dict)
+                ]
+                station_lines = [
+                    f"  {item.get('name') or 'Unnamed station'}"
+                    + (f" ({item.get('callsign')})" if item.get("callsign") else "")
+                    + (f" - {item.get('kind')}" if item.get("kind") else "")
+                    for item in stations
+                    if isinstance(item, dict)
+                ]
+                simtx_directory_var.set(
+                    f"Online servers ({len(servers)}):\n"
+                    + ("\n".join(server_lines) if server_lines else "  No servers are currently online.")
+                    + f"\n\nYour stations ({len(stations)}):\n"
+                    + ("\n".join(station_lines) if station_lines else "  No persistent stations found.")
+                )
+                simtx_auth_status_var.set("SimTX account data refreshed.")
+
+            elif kind == "simtx_directory_error":
+                details = safe_error_text(str(event.get("text") or "SimTX directory refresh failed."), 800)
+                simtx_auth_status_var.set(f"Could not refresh SimTX account data: {details}")
+
+            elif kind == "simtx_signed_out":
+                simtx_login_state["authorizing"] = False
+                simtx_login_state["verification_uri"] = ""
+                simtx_device_code_var.set("")
+                simtx_account_var.set("Not connected to SimTX")
+                simtx_directory_var.set("Sign in to load online servers and your persistent stations.")
+                simtx_auth_status_var.set(
+                    "Disconnected. The local refresh credential was deleted. Revoke this device on SimTX if you also want to remove its server-side authorization."
+                )
+                update_simtx_controls()
+
+            elif kind == "simtx_cancelled":
+                simtx_login_state["authorizing"] = False
+                simtx_login_state["verification_uri"] = ""
+                simtx_device_code_var.set("")
+                simtx_auth_status_var.set("SimTX sign-in was cancelled.")
+                update_simtx_controls()
+
+            elif kind == "simtx_error":
+                simtx_login_state["authorizing"] = False
+                details = safe_error_text(str(event.get("text") or "SimTX account error."), 1_000)
+                simtx_auth_status_var.set(details)
+                update_simtx_controls()
+
             elif kind == "auth_token":
                 tx_profile_initialized = False
                 token = event.get("token")
@@ -5641,6 +5917,10 @@ def build_app() -> None:
     root.bind("<Unmap>", handle_window_unmap, add="+")
 
     build_shell()
+    try:
+        simtx_account.restore_session()
+    except Exception as exc:
+        simtx_auth_status_var.set(safe_error_text(str(exc), 800))
     root.protocol("WM_DELETE_WINDOW", on_shutdown)
     if web_gui_enabled_var.get():
         try:

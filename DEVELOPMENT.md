@@ -36,7 +36,8 @@ See [ROADMAP.md](ROADMAP.md) for provider support and integration status. Keep t
 - `drm_support.py` and `drm_encoder/`: DecDRM setup, station configuration, and encoder bridge.
 - `nfm_modulator.py`: software NFM modulation and filtering.
 - `freedv_rade.py` and `freedv_rade_tx.c`: FreeDV RADE V1 transmit encoder integration.
-- `simtx_api.py`: SimTX account and protocol foundation. The desktop transmitter does not use this module.
+- `simtx_api.py`: SimTX account API and protocol-v25 primitives.
+- `simtx_account.py`: SimTX device login, refresh rotation, OS credential-store integration, and account-directory worker.
 
 Read [DESIGN.md](DESIGN.md) before changing an interface. Read [PRODUCT.md](PRODUCT.md) before changing product positioning. Keep the [README](README.md) as the user-facing entry page. Put detailed mode, configuration, and command-line guidance in the [reference pages](wiki/Home.md). Keep architecture and implementation notes here.
 
@@ -51,7 +52,9 @@ Read [DESIGN.md](DESIGN.md) before changing an interface. Read [PRODUCT.md](PROD
 - Protobuf frame encoding and decoding.
 - Initial audio-transmitter messages.
 
-The desktop controls do not call this module. The active transmitter still connects to TXITY. MultiV does not yet have a complete SimTX transmitter, audio-capture pipeline, real-time sample pacing, continuous telemetry handling, or reconnect integration.
+The Accounts page calls `simtx_account.py` for device authorization, token refresh, and directory discovery. It requests only the `game.transmit` scope. The access credential remains in memory; the rotating refresh credential is stored through Python `keyring` in the platform credential manager (Windows Credential Manager, macOS Keychain, or a Linux Secret Service/KWallet backend). Plaintext keyring backends are rejected.
+
+The active transmitter still connects to TXITY. MultiV does not yet have a complete SimTX transmitter, audio-capture pipeline, real-time sample pacing, continuous telemetry handling, or reconnect integration.
 
 The account client keeps credentials in memory. Any caller that persists refresh credentials must use an operating-system credential store. Do not write refresh credentials to settings files or logs.
 

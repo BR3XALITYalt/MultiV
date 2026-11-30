@@ -36,7 +36,7 @@ python -m pip install -r requirements.txt
 python main.py
 ```
 
-The Linux requirements install the Qt WebView backend used for Discord sign-in. Your desktop session must provide a working Qt display environment.
+The Linux requirements install the Qt WebView backend used for Discord sign-in. Your desktop session must provide a working Qt display environment. SimTX sign-in also requires an available desktop credential service such as Secret Service/libsecret or KWallet; MultiV will not save SimTX refresh credentials in a plain-text file.
 
 MultiV uses PortAudio for microphone input. Desktop-audio capture uses a PulseAudio or PipeWire monitor source exposed as an input device. Select **Desktop audio (output loopback)** and choose the matching monitor source.
 
@@ -51,9 +51,15 @@ Download the [latest rolling build](https://github.com/BR3XALITYalt/MultiV/relea
 
 Packaged builds check for updates when they start. MultiV asks before installing an update and restarting. Windows updates launch the installer with an elevation prompt; Linux updates replace the AppImage in its current folder.
 
+## Accounts
+
+Open **Accounts** to manage simulator identities. TXITY uses its official Discord sign-in flow. SimTX uses device authorization: MultiV opens the SimTX approval page, displays a one-time code, and stores the rotating refresh credential in the operating-system credential manager. SimTX account access includes online-server and persistent-station discovery.
+
+The **Transmit** page currently uses TXITY. SimTX account sign-in is available, but its audio-transmission backend is still in development.
+
 ## Start a transmission
 
-1. Sign in with Discord.
+1. Sign in with Discord under **Accounts**.
 2. Open **Transmit**.
 3. Enter your station name, frequency, and signal type.
 4. Choose an audio source.
@@ -97,6 +103,7 @@ MultiV also includes a browser control panel for station settings and transmissi
 - [Browser control panel](wiki/Browser-Control-Panel.md)
 - [Configuration and command line](wiki/Configuration-and-CLI.md)
 - [Provider support](ROADMAP.md)
+- [SimTX account](wiki/SimTX-Account.md)
 
 
 

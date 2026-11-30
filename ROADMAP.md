@@ -3,7 +3,8 @@
 ## Simulator providers
 
 - [x] TXITY
-- [ ] SimTX (in progress)
+- [x] SimTX account sign-in and server/station discovery
+- [ ] SimTX audio transmitter (in progress)
 
 ## Signal modes
 
