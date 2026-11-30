@@ -31,7 +31,8 @@ See [ROADMAP.md](ROADMAP.md) for provider support and integration status. Keep t
 
 - `main.py`: Tkinter desktop app and settings interface.
 - `web_gui.py`: password-protected browser control panel.
-- `transmitter.py`: TXITY transmission setup, audio buffering, and transport.
+- `transmitter.py`: shared audio capture, buffering, and output fan-out.
+- `simtx_output.py`: SimTX game-ticket, TLS session, transmitter admission, and PCM output worker.
 - `txity_client.py`: TXITY connection and account session.
 - `drm_support.py` and `drm_encoder/`: DecDRM setup, station configuration, and encoder bridge.
 - `nfm_modulator.py`: software NFM modulation and filtering.
