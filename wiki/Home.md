@@ -13,5 +13,5 @@ For the short installation and transmission walkthrough, see the [main README](.
 
 ## Current provider support
 
-MultiV currently connects its desktop transmitter to TXITY. SimTX support is in progress. See the [roadmap](../ROADMAP.md) for the current status.
+The Accounts page supports separate TXITY and SimTX sign-ins. SimTX uses device authorization and provides online-server and persistent-station discovery. The desktop transmitter still connects to TXITY; SimTX audio transmission remains in progress. See the [roadmap](../ROADMAP.md) for the current status.
 
