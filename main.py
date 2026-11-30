@@ -42,6 +42,7 @@ from drm_support import (
 )
 from nfm_modulator import NFM_PROFILES, NFM_DEFAULT_PROFILE
 from simtx_account import SimTxAccountManager
+from simtx_api import SIMTX_AUDIO_MODULATIONS
 from transmitter import (
     TxityTransmitter,
     apply_nfm_transport,
@@ -71,6 +72,15 @@ from build_info import APP_COMMIT, APP_VERSION
 from update_manager import check_for_update, install_update, is_packaged
 
 BASE_URL = "https://txity.radiodiscussion.org"
+
+SIMTX_MODE_BANDWIDTH_DEFAULTS = {
+    "AM_DSB_FC": 10_000,
+    "AM_DSB_SC": 6_000,
+    "USB": 2_700,
+    "LSB": 2_700,
+    "NFM": 12_500,
+    "WFM": 180_000,
+}
 
 
 def tx_settings_file() -> Path:
@@ -397,7 +407,14 @@ def build_app() -> None:
     simtx_server_choice_var = tk.StringVar(root, saved_text("simtx_server_id", ""))
     simtx_station_choice_var = tk.StringVar(root, saved_text("simtx_station_id", ""))
     simtx_antenna_choice_var = tk.StringVar(root, saved_text("simtx_antenna_id", ""))
-    simtx_modulation_var = tk.StringVar(root, saved_text("simtx_modulation", "USB"))
+    saved_simtx_modulation = saved_text("simtx_modulation", "USB").strip().upper()
+    if saved_simtx_modulation == "FM":
+        saved_simtx_modulation = "NFM"
+    elif saved_simtx_modulation == "AM":
+        saved_simtx_modulation = "AM_DSB_FC"
+    if saved_simtx_modulation not in SIMTX_AUDIO_MODULATIONS:
+        saved_simtx_modulation = "USB"
+    simtx_modulation_var = tk.StringVar(root, saved_simtx_modulation)
     simtx_frequency_var = tk.StringVar(root, saved_text("simtx_frequency_mhz", "14.230"))
     simtx_power_watts_var = tk.StringVar(root, saved_text("simtx_power_watts", "10"))
     simtx_audio_gain_var = tk.StringVar(root, saved_text("simtx_audio_gain", "1.0"))
@@ -2585,8 +2602,25 @@ def build_app() -> None:
         simtx_settings_grid.grid_columnconfigure(0, weight=1)
         simtx_settings_grid.grid_columnconfigure(1, weight=1)
         make_label(simtx_output_body, "Modulation", font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(8, 2))
-        simtx_modulation_picker = ttk.Combobox(simtx_output_body, textvariable=simtx_modulation_var, values=("AM", "FM", "USB", "LSB", "CW", "DIGI"), state="readonly", width=20)
+        simtx_modulation_picker = ttk.Combobox(
+            simtx_output_body,
+            textvariable=simtx_modulation_var,
+            values=SIMTX_AUDIO_MODULATIONS,
+            state="readonly",
+            width=20,
+        )
         simtx_modulation_picker.pack(anchor="w")
+
+        def update_simtx_bandwidth_for_mode(_event=None) -> None:
+            mode = simtx_modulation_var.get().strip().upper()
+            default_bandwidth = SIMTX_MODE_BANDWIDTH_DEFAULTS.get(mode)
+            if default_bandwidth is not None:
+                simtx_bandwidth_var.set(str(default_bandwidth))
+
+        simtx_modulation_picker.bind(
+            "<<ComboboxSelected>>",
+            update_simtx_bandwidth_for_mode,
+        )
         make_label(simtx_output_body, variable=simtx_output_status_var, font=("Segoe UI", 9)).pack(anchor="w", pady=(8, 0))
 
         def selected_simtx_station() -> dict[str, Any] | None:
