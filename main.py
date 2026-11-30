@@ -2594,7 +2594,7 @@ def build_app() -> None:
         make_label(simtx_output_body, "Modulation", font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(8, 2))
         simtx_modulation_picker = ttk.Combobox(simtx_output_body, textvariable=simtx_modulation_var, values=("AM", "FM", "USB", "LSB", "CW", "DIGI"), state="readonly", width=20)
         simtx_modulation_picker.pack(anchor="w")
-        make_label(simtx_output_body, textvariable=simtx_output_status_var, font=("Segoe UI", 9)).pack(anchor="w", pady=(8, 0))
+        make_label(simtx_output_body, variable=simtx_output_status_var, font=("Segoe UI", 9)).pack(anchor="w", pady=(8, 0))
 
         def selected_simtx_station() -> dict[str, Any] | None:
             station_id = simtx_station_ids.get(simtx_station_choice_var.get(), "")
