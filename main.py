@@ -228,7 +228,7 @@ def build_app() -> None:
 
     # Keep Tk variables and prebuilt page widgets alive for the lifetime of the root.
     connection_var = tk.StringVar(root, "Disconnected")
-    account_var = tk.StringVar(root, "Not signed in to Discord")
+    account_var = tk.StringVar(root, "Not signed in to TXITY")
     auth_status_var = tk.StringVar(root, "Checking TXITY server configuration...")
     simtx_account_var = tk.StringVar(root, "Checking saved SimTX sign-in...")
     simtx_auth_status_var = tk.StringVar(root, "Checking the operating-system credential store.")
@@ -1402,15 +1402,12 @@ def build_app() -> None:
         ).pack(anchor="w")
         make_label(
             card,
-            "Sign in with Discord",
+            "Connect an output",
             font=("Segoe UI", 21, "bold"),
-            
         ).pack(anchor="w", pady=(14, 6))
         make_label(
             card,
-            "MultiV is a multi-source client for virtual radio simulators. "
-            "Choose a microphone, desktop audio, or playlist, then transmit through a supported simulator connection. "
-            "TXITY is the active connection today.",
+            "Connect TXITY or SimTX in Accounts to enable radio output destinations.",
             font=("Segoe UI", 10, "normal"),
             color=palette["mutedForeground"],
             
@@ -1436,21 +1433,12 @@ def build_app() -> None:
 
         make_button(
             card,
-            "Sign in with Discord",
-            on_sign_in,
+            "Open Accounts",
+            lambda: navigate("discord"),
             kind="primary",
             padx=20,
             pady=11,
         ).pack(anchor="w")
-
-        make_label(
-            card,
-            "TXITY authentication is handled by TXITY's official Discord sign-in page.",
-            font=("Segoe UI", 9, "normal"),
-            color=palette["mutedForeground"],
-            
-            wraplength=440,
-        ).pack(anchor="w", pady=(20, 0))
 
     def create_scrollable_page(parent: ttk.Frame) -> tuple[ttk.Frame, ttk.Canvas]:
         nonlocal active_scroll_canvas
@@ -2407,14 +2395,6 @@ def build_app() -> None:
             "Output destinations",
             font=("Segoe UI", 15, "bold"),
         ).pack(anchor="w", pady=(0, 4))
-        make_label(
-            icecast_card,
-            "Choose which providers receive the selected audio. Each provider can be opened, disabled, and reordered independently.",
-            font=("Segoe UI", 9, "normal"),
-            color=palette["mutedForeground"],
-            wraplength=850,
-        ).pack(anchor="w", pady=(0, 10))
-
         output_rows_container = ttk.Frame(icecast_card)
         output_rows_container.pack(fill="x")
         output_row_widgets: dict[str, ttk.LabelFrame] = {}
@@ -5173,14 +5153,6 @@ def build_app() -> None:
             disconnect_discord,
             kind="tonal",
         ).pack(side="left")
-        make_label(
-            txity_card,
-            "TXITY authentication is handled by TXITY's official Discord sign-in page.",
-            font=("Segoe UI", 9, "normal"),
-            color=palette["mutedForeground"],
-            wraplength=780,
-        ).pack(anchor="w", pady=(18, 0))
-
         simtx_card = make_card(page, padding=16)
         simtx_card.pack(fill="x")
         make_label(
@@ -5356,7 +5328,7 @@ def build_app() -> None:
             shell_built = True
 
         requested = current_page
-        if not discord_authenticated and requested not in {"settings", "gate", "discord"}:
+        if not (discord_authenticated or simtx_account.connected) and requested not in {"settings", "gate", "discord"}:
             requested = "gate"
         if requested not in page_frames:
             requested = "transmit" if discord_authenticated else "gate"
@@ -5816,7 +5788,7 @@ def build_app() -> None:
                                 "Automatic browser session restore is disabled."
                             )
                         else:
-                            account_var.set("Checking saved Discord login...")
+                            account_var.set("Checking TXITY account...")
                             auth_status_var.set("Checking the saved TXITY browser session.")
                             auth_manager.restore_session()
                     elif not auth_enabled:
@@ -6017,7 +5989,7 @@ def build_app() -> None:
                     auth_status_var.set("TXITY returned an invalid Discord session.")
 
             elif kind == "auth_restore_missing":
-                account_var.set("Discord sign-in required")
+                account_var.set("TXITY sign-in required")
                 auth_status_var.set("No saved Discord session was found. Sign in to continue.")
                 build_shell()
 
@@ -6027,7 +5999,7 @@ def build_app() -> None:
                 clear_auth_token()
                 client.set_discord_auth(None, None)
                 discord_authenticated = False
-                account_var.set("Not signed in to Discord")
+                account_var.set("Not signed in to TXITY")
                 auth_status_var.set("TXITY's Discord session was disconnected.")
                 build_shell()
 
