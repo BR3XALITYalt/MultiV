@@ -42,10 +42,7 @@ def _is_approved_credential_backend(backend: Any) -> bool:
             _is_approved_credential_backend(item) for item in chained_backends
         )
 
-    return any(
-        backend_module.startswith(name)
-        for name in _SECURE_BACKEND_MODULES
-    )
+    return backend_module in _SECURE_BACKEND_MODULES
 
 
 class SimTxCredentialStoreError(RuntimeError):
