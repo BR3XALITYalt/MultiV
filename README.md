@@ -51,9 +51,15 @@ Download the [latest rolling build](https://github.com/BR3XALITYalt/MultiV/relea
 
 Packaged builds check for updates when they start. MultiV asks before installing an update and restarting. Windows updates launch the installer with an elevation prompt; Linux updates replace the AppImage in its current folder.
 
+## Accounts
+
+Open **Accounts** to manage simulator identities. TXITY uses its official Discord sign-in flow. SimTX uses device authorization: MultiV opens the SimTX approval page, displays a one-time code, and stores the rotating refresh credential in the operating-system credential manager. SimTX account access includes online-server and persistent-station discovery.
+
+The **Transmit** page currently uses TXITY. SimTX account sign-in is available, but its audio-transmission backend is still in development.
+
 ## Start a transmission
 
-1. Sign in with Discord.
+1. Sign in with Discord under **Accounts**.
 2. Open **Transmit**.
 3. Enter your station name, frequency, and signal type.
 4. Choose an audio source.
