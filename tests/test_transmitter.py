@@ -131,7 +131,7 @@ class TransmitterProtocolTests(unittest.TestCase):
 
     def test_start_rejects_when_no_output_provider_is_enabled(self):
         transmitter = TxityTransmitter(object(), queue.Queue())
-        with self.assertRaisesRegex(ValueError, "Enable TXITY"):
+        with self.assertRaisesRegex(ValueError, "at least one output destination"):
             transmitter.start(
                 {"mode": "AM", "_txitpyMode": "AM"},
                 txity_enabled=False,

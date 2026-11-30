@@ -55,7 +55,7 @@ Packaged builds check for updates when they start. MultiV asks before installing
 
 Open **Accounts** to manage simulator identities. TXITY uses its official Discord sign-in flow. SimTX uses device authorization: MultiV opens the SimTX approval page, displays a one-time code, and stores the rotating refresh credential in the operating-system credential manager. SimTX account access includes online-server and persistent-station discovery.
 
-The **Transmit** page currently uses TXITY. SimTX account sign-in is available, but its audio-transmission backend is still in development.
+The **Transmit** page supports TXITY, SimTX, and Icecast as independent outputs. SimTX lets you choose an online server, persistent station or satellite, and antenna, then configure modulation, frequency, RF power in watts, audio gain, bandwidth, audio low-cut, and duty cycle. SimTX uses its own game ticket and TLS session; it does not depend on TXITY sign-in. Live-server interoperability still needs validation.
 
 ## Start a transmission
 
@@ -79,7 +79,7 @@ See the [audio and playlist guide](wiki/Audio-Sources.md) for supported formats 
 
 Add up to eight Icecast destinations on the **Transmit** page. Each destination uses its server URL and mountpoint, source username, and source password. Choose a format and bitrate separately for every destination. Available formats depend on the encoders in the installed FFmpeg/PyAV build: MP3, AAC+ (HE-AAC), Ogg Vorbis, Ogg Opus, and Ogg FLAC. Ogg FLAC is lossless and has no bitrate setting.
 
-TXITY and Icecast have independent enable switches. Icecast can run without a TXITY session, using the selected microphone, desktop-audio, or playlist source. Icecast output is unavailable in DRM and CW modes. Each remote server reconnects independently if its connection drops. See the [Icecast output guide](wiki/Icecast-Outputs.md) for configuration and connection details.
+TXITY, SimTX, and Icecast have independent enable switches. SimTX and Icecast can run without a TXITY session, using the selected microphone, desktop-audio, or playlist source. SimTX currently supports standard audio modes; Icecast is unavailable in DRM and CW modes. Each output maintains its own connection state. See the [Icecast output guide](wiki/Icecast-Outputs.md) for configuration and connection details.
 
 ## Signal modes
 

@@ -52,6 +52,7 @@ from icecast_output import (
     normalize_icecast_destination,
 )
 from icecast_server import EmbeddedIcecastServer
+from simtx_output import SimTxOutputWorker
 
 
 BASE_URL = "https://txity.radiodiscussion.org"
@@ -877,11 +878,14 @@ class StreamingLinearResampler:
 
 
 class TxityTransmitter:
-    """Stream microphone or desktop-loopback PCM to TXITY."""
+    """Stream captured PCM to the configured output destinations."""
 
-    def __init__(self, client: Any, events: queue.Queue[dict[str, Any]]) -> None:
+    def __init__(
+        self, client: Any, events: queue.Queue[dict[str, Any]], simtx_account: Any = None
+    ) -> None:
         self.client = client
         self.events = events
+        self.simtx_account = simtx_account
         self._lock = threading.RLock()
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
@@ -934,6 +938,8 @@ class TxityTransmitter:
         icecast_bitrate_kbps: int = 128,
         icecast_server_settings: dict[str, Any] | None = None,
         txity_enabled: bool = True,
+        simtx_enabled: bool = False,
+        simtx_settings: dict[str, Any] | None = None,
     ) -> None:
         selected_source = str(audio_source or "mic").casefold()
         if selected_source not in SUPPORTED_AUDIO_SOURCES:
@@ -946,6 +952,17 @@ class TxityTransmitter:
         if selected_source == "playlist" and not selected_playlist:
             raise ValueError("Add at least one supported audio file to the playlist.")
         selected_txity_enabled = bool(txity_enabled)
+        selected_simtx_enabled = bool(simtx_enabled)
+        selected_simtx_settings = dict(simtx_settings or {})
+        selected_mode = str(config.get("_txitpyMode") or config.get("mode") or "").upper()
+        if selected_simtx_enabled:
+            if self.simtx_account is None or not self.simtx_account.connected:
+                raise ValueError("Sign in to SimTX before enabling its output.")
+            if selected_mode in {"CW", "DRM", "RADE"} or str(config.get("mode") or "").upper() == "CW":
+                raise ValueError("SimTX audio output requires a standard audio mode; CW, DRM, and RADE are not supported by this output.")
+            for key in ("server_id", "station_id", "frequency_hz"):
+                if not selected_simtx_settings.get(key):
+                    raise ValueError(f"Choose a SimTX {key.replace('_', ' ')}.")
         selected_icecast_destinations = []
         for item in icecast_destinations or []:
             try:
@@ -969,14 +986,13 @@ class TxityTransmitter:
             selected_icecast_destinations
             or selected_icecast_server_settings.get("enabled")
         )
-        selected_mode = str(config.get("_txitpyMode") or config.get("mode") or "").upper()
-        if not selected_txity_enabled and not icecast_output_enabled:
-            raise ValueError("Enable TXITY or at least one Icecast output before starting.")
-        if not selected_txity_enabled and (
+        if not selected_txity_enabled and not selected_simtx_enabled and not icecast_output_enabled:
+            raise ValueError("Enable at least one output destination before starting.")
+        if not selected_txity_enabled and not selected_simtx_enabled and (
             selected_mode in {"CW", "DRM", "RADE"}
             or str(config.get("mode") or "").upper() == "CW"
         ):
-            raise ValueError("Icecast-only output requires a standard audio mode, not CW, DRM, or RADE.")
+            raise ValueError("Without a radio output, CW, DRM, and RADE modes are unavailable.")
         try:
             selected_icecast_bitrate = int(icecast_bitrate_kbps)
         except (TypeError, ValueError) as exc:
@@ -1016,9 +1032,11 @@ class TxityTransmitter:
                     selected_icecast_bitrate,
                     selected_icecast_server_settings,
                     selected_txity_enabled,
+                    selected_simtx_enabled,
+                    selected_simtx_settings,
                 ),
                 daemon=True,
-                name="txity-transmitter",
+                name="multiv-transmitter",
             )
             self.events.put({
                 "kind": "tx_state",
@@ -1046,6 +1064,7 @@ class TxityTransmitter:
         try:
             self._run(*args)
         except Exception as exc:
+            self._stop_event.set()
             details = traceback.format_exc()
             with self._lock:
                 self._starting = False
@@ -1076,6 +1095,8 @@ class TxityTransmitter:
         icecast_bitrate_kbps: int,
         icecast_server_settings: dict[str, Any],
         txity_enabled: bool,
+        simtx_enabled: bool,
+        simtx_settings: dict[str, Any],
     ) -> None:
         import numpy as np
         import websocket
@@ -1112,6 +1133,8 @@ class TxityTransmitter:
         audio_thread_error: list[str] = []
         audio_capture_error: list[str] = []
         audio_queue = self._audio_queue
+        simtx_audio_queue: queue.Queue[bytes] = queue.Queue(maxsize=64)
+        simtx_worker: SimTxOutputWorker | None = None
         icecast_broadcaster: IcecastBroadcaster | None = None
         local_icecast_server = None
         nfm_modulator = (
@@ -1164,6 +1187,39 @@ class TxityTransmitter:
             with nfm_modulator_lock:
                 return nfm_modulator.process(samples)
 
+        if simtx_enabled:
+            simtx_worker = SimTxOutputWorker(
+                self.simtx_account,
+                simtx_settings,
+                simtx_audio_queue,
+                self.events,
+                self._stop_event,
+                on_activity=lambda: announce_transmission_active("SimTX output is active."),
+            )
+            simtx_worker.start()
+
+        simtx_audio_carry = bytearray()
+
+        def enqueue_simtx_audio_samples(samples) -> None:
+            import numpy as np
+            pcm = np.asarray(samples, dtype="<f4").reshape(-1)
+            if pcm.size:
+                simtx_audio_carry.extend(pcm.tobytes())
+            while len(simtx_audio_carry) >= FRAME_BYTES:
+                frame = bytes(simtx_audio_carry[:FRAME_BYTES])
+                del simtx_audio_carry[:FRAME_BYTES]
+                try:
+                    simtx_audio_queue.put_nowait(frame)
+                except queue.Full:
+                    try:
+                        simtx_audio_queue.get_nowait()
+                    except queue.Empty:
+                        pass
+                    try:
+                        simtx_audio_queue.put_nowait(frame)
+                    except queue.Full:
+                        pass
+
         def enqueue_transport_audio_samples(
             samples,
             *,
@@ -1182,6 +1238,18 @@ class TxityTransmitter:
             while len(carry) >= FRAME_BYTES:
                 frame = bytes(carry[:FRAME_BYTES])
                 del carry[:FRAME_BYTES]
+                if simtx_worker is not None and nfm_modulator is None:
+                    try:
+                        simtx_audio_queue.put_nowait(frame)
+                    except queue.Full:
+                        try:
+                            simtx_audio_queue.get_nowait()
+                        except queue.Empty:
+                            pass
+                        try:
+                            simtx_audio_queue.put_nowait(frame)
+                        except queue.Full:
+                            pass
                 queued_frame = (
                     (frame, playlist_info)
                     if audio_source == "playlist"
@@ -1248,6 +1316,8 @@ class TxityTransmitter:
                     )
                 return
 
+            if pcm.size and simtx_worker is not None and nfm_modulator is not None:
+                enqueue_simtx_audio_samples(pcm)
             if pcm.size and nfm_modulator is not None:
                 pcm = modulate_nfm_samples(pcm)
             enqueue_transport_audio_samples(
@@ -2260,6 +2330,8 @@ class TxityTransmitter:
         finally:
             playlist_completed = playlist_reached_end and not audio_thread_error
             self._stop_event.set()
+            if simtx_worker is not None:
+                simtx_worker.stop()
 
             if rade_encoder is not None:
                 if input_stream is not None:

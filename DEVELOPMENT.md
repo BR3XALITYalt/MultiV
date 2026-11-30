@@ -31,7 +31,8 @@ See [ROADMAP.md](ROADMAP.md) for provider support and integration status. Keep t
 
 - `main.py`: Tkinter desktop app and settings interface.
 - `web_gui.py`: password-protected browser control panel.
-- `transmitter.py`: TXITY transmission setup, audio buffering, and transport.
+- `transmitter.py`: shared audio capture, buffering, and output fan-out.
+- `simtx_output.py`: SimTX game-ticket, TLS session, transmitter admission, and PCM output worker.
 - `txity_client.py`: TXITY connection and account session.
 - `drm_support.py` and `drm_encoder/`: DecDRM setup, station configuration, and encoder bridge.
 - `nfm_modulator.py`: software NFM modulation and filtering.
@@ -54,7 +55,7 @@ Read [DESIGN.md](DESIGN.md) before changing an interface. Read [PRODUCT.md](PROD
 
 The Accounts page calls `simtx_account.py` for device authorization, token refresh, and directory discovery. It requests only the `game.transmit` scope. The access credential remains in memory; the rotating refresh credential is stored through Python `keyring` in the platform credential manager (Windows Credential Manager, macOS Keychain, or a Linux Secret Service/KWallet backend). Plaintext keyring backends are rejected.
 
-The active transmitter still connects to TXITY. MultiV does not yet have a complete SimTX transmitter, audio-capture pipeline, real-time sample pacing, continuous telemetry handling, or reconnect integration.
+The transmitter can now fan out the shared 48 kHz PCM stream to SimTX independently of TXITY and Icecast. The SimTX worker requests a fresh single-use game ticket, opens a protocol-v25 TLS session, sends the station-bound transmitter settings, waits for admission, and streams Float32 audio frames. It reconnects after transport failures without stopping other outputs. CW, DRM, and RADE are not supported by this SimTX audio path. Live-server interoperability, telemetry/heartbeat handling, and long-duration stability still require validation.
 
 The account client keeps credentials in memory. Any caller that persists refresh credentials must use an operating-system credential store. Do not write refresh credentials to settings files or logs.
 

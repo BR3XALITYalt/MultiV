@@ -1,10 +1,11 @@
-"""MultiV desktop client for TXITY's station directory, status feed, and virtual transmitter.
+"""MultiV desktop client for radio output destinations and station directories.
 
-Discord sign-in uses TXITY's official OAuth route and a one-use loopback callback.
+TXITY uses Discord OAuth. SimTX uses its own device authorization flow.
 """
 from __future__ import annotations
 
 import json
+import math
 import os
 import queue
 import sys
@@ -114,7 +115,7 @@ def build_app() -> None:
     client = TxityClient()
     auth_manager = DiscordAuthManager(client.events)
     simtx_account = SimTxAccountManager(client.events)
-    transmitter = TxityTransmitter(client, client.events)
+    transmitter = TxityTransmitter(client, client.events, simtx_account=simtx_account)
 
     theme_mode = "dark"
 
@@ -228,7 +229,7 @@ def build_app() -> None:
 
     # Keep Tk variables and prebuilt page widgets alive for the lifetime of the root.
     connection_var = tk.StringVar(root, "Disconnected")
-    account_var = tk.StringVar(root, "Not signed in to Discord")
+    account_var = tk.StringVar(root, "Not signed in to TXITY")
     auth_status_var = tk.StringVar(root, "Checking TXITY server configuration...")
     simtx_account_var = tk.StringVar(root, "Checking saved SimTX sign-in...")
     simtx_auth_status_var = tk.StringVar(root, "Checking the operating-system credential store.")
@@ -392,6 +393,27 @@ def build_app() -> None:
     txity_output_enabled_var = tk.BooleanVar(
         root, saved_bool("txity_output_enabled", True)
     )
+    simtx_output_enabled_var = tk.BooleanVar(root, saved_bool("simtx_output_enabled", False))
+    simtx_server_choice_var = tk.StringVar(root, saved_text("simtx_server_id", ""))
+    simtx_station_choice_var = tk.StringVar(root, saved_text("simtx_station_id", ""))
+    simtx_antenna_choice_var = tk.StringVar(root, saved_text("simtx_antenna_id", ""))
+    simtx_modulation_var = tk.StringVar(root, saved_text("simtx_modulation", "USB"))
+    simtx_frequency_var = tk.StringVar(root, saved_text("simtx_frequency_mhz", "14.230"))
+    simtx_power_watts_var = tk.StringVar(root, saved_text("simtx_power_watts", "10"))
+    simtx_audio_gain_var = tk.StringVar(root, saved_text("simtx_audio_gain", "1.0"))
+    simtx_bandwidth_var = tk.StringVar(root, saved_text("simtx_bandwidth_hz", "2700"))
+    simtx_low_cut_var = tk.StringVar(root, saved_text("simtx_audio_low_cut_hz", "300"))
+    simtx_duty_cycle_var = tk.StringVar(root, saved_text("simtx_duty_cycle", "1.0"))
+    simtx_rig_id_var = tk.StringVar(root, saved_text("simtx_rig_id", ""))
+    simtx_output_status_var = tk.StringVar(root, "Not connected")
+    simtx_directory_servers: list[dict[str, Any]] = []
+    simtx_directory_stations: list[dict[str, Any]] = []
+    simtx_server_ids: dict[str, str] = {}
+    simtx_station_ids: dict[str, str] = {}
+    simtx_antenna_ids: dict[str, str] = {}
+    simtx_server_picker: Any = None
+    simtx_station_picker: Any = None
+    simtx_antenna_picker: Any = None
     icecast_output_enabled_var = tk.BooleanVar(
         root, saved_bool("icecast_output_enabled", True)
     )
@@ -401,15 +423,15 @@ def build_app() -> None:
     tx_icecast_server_format_var = tk.StringVar(
         root, saved_text("icecast_server_format", "ogg_opus")
     )
-    saved_output_order = saved_tx_settings.get("output_order", ["txity", "icecast"])
+    saved_output_order = saved_tx_settings.get("output_order", ["txity", "simtx", "icecast"])
     if not isinstance(saved_output_order, list):
         saved_output_order = []
     output_order = [
         name for name in saved_output_order
-        if name in {"txity", "icecast"}
+        if name in {"txity", "simtx", "icecast"}
     ]
     output_order = list(dict.fromkeys(output_order))
-    for provider_name in ("txity", "icecast"):
+    for provider_name in ("txity", "simtx", "icecast"):
         if provider_name not in output_order:
             output_order.append(provider_name)
     tx_icecast_server_port_var = tk.StringVar(
@@ -460,6 +482,18 @@ def build_app() -> None:
             "icecast_bitrate_kbps": tx_icecast_bitrate_var.get(),
             "icecast_destinations": [dict(item) for item in icecast_destinations],
             "txity_output_enabled": txity_output_enabled_var.get(),
+            "simtx_output_enabled": simtx_output_enabled_var.get(),
+            "simtx_server_id": simtx_server_choice_var.get(),
+            "simtx_station_id": simtx_station_choice_var.get(),
+            "simtx_antenna_id": simtx_antenna_choice_var.get(),
+            "simtx_modulation": simtx_modulation_var.get(),
+            "simtx_frequency_mhz": simtx_frequency_var.get(),
+            "simtx_power_watts": simtx_power_watts_var.get(),
+            "simtx_audio_gain": simtx_audio_gain_var.get(),
+            "simtx_bandwidth_hz": simtx_bandwidth_var.get(),
+            "simtx_audio_low_cut_hz": simtx_low_cut_var.get(),
+            "simtx_duty_cycle": simtx_duty_cycle_var.get(),
+            "simtx_rig_id": simtx_rig_id_var.get(),
             "icecast_output_enabled": icecast_output_enabled_var.get(),
             "output_order": list(output_order),
             "icecast_server_enabled": tx_icecast_server_enabled_var.get(),
@@ -576,6 +610,10 @@ def build_app() -> None:
         tx_agc_enabled_var, tx_agc_target_var, tx_mic_gain_var, tx_bass_var,
         tx_treble_var, tx_presence_var, tx_drive_var, tx_nfm_transport_bandwidth_var,
         tx_nfm_profile_var,
+        simtx_output_enabled_var, simtx_server_choice_var, simtx_station_choice_var,
+        simtx_antenna_choice_var, simtx_modulation_var, simtx_frequency_var,
+        simtx_power_watts_var, simtx_audio_gain_var, simtx_bandwidth_var,
+        simtx_low_cut_var, simtx_duty_cycle_var, simtx_rig_id_var,
         tx_ssb_bandwidth_var,
         tx_ssb_low_cut_var, tx_ssb_high_cut_var, tx_am_bandwidth_var,
         tx_am_pre_emphasis_var, tx_icecast_bitrate_var,
@@ -1365,15 +1403,12 @@ def build_app() -> None:
         ).pack(anchor="w")
         make_label(
             card,
-            "Sign in with Discord",
+            "Connect an output",
             font=("Segoe UI", 21, "bold"),
-            
         ).pack(anchor="w", pady=(14, 6))
         make_label(
             card,
-            "MultiV is a multi-source client for virtual radio simulators. "
-            "Choose a microphone, desktop audio, or playlist, then transmit through a supported simulator connection. "
-            "TXITY is the active connection today.",
+            "Connect TXITY or SimTX in Accounts to enable radio output destinations.",
             font=("Segoe UI", 10, "normal"),
             color=palette["mutedForeground"],
             
@@ -1399,21 +1434,12 @@ def build_app() -> None:
 
         make_button(
             card,
-            "Sign in with Discord",
-            on_sign_in,
+            "Open Accounts",
+            lambda: navigate("discord"),
             kind="primary",
             padx=20,
             pady=11,
         ).pack(anchor="w")
-
-        make_label(
-            card,
-            "TXITY authentication is handled by TXITY's official Discord sign-in page.",
-            font=("Segoe UI", 9, "normal"),
-            color=palette["mutedForeground"],
-            
-            wraplength=440,
-        ).pack(anchor="w", pady=(20, 0))
 
     def create_scrollable_page(parent: ttk.Frame) -> tuple[ttk.Frame, ttk.Canvas]:
         nonlocal active_scroll_canvas
@@ -1703,9 +1729,51 @@ def build_app() -> None:
             )
 
         txity_enabled = bool(txity_output_enabled_var.get())
+        simtx_enabled = bool(simtx_output_enabled_var.get())
         icecast_enabled = bool(icecast_output_enabled_var.get())
-        if not txity_enabled and not icecast_enabled:
-            raise ValueError("Enable at least one output: TXITY or Icecast.")
+        if not txity_enabled and not simtx_enabled and not icecast_enabled:
+            raise ValueError("Enable at least one output destination.")
+        simtx_settings: dict[str, Any] = {}
+        if simtx_enabled:
+            if not simtx_account.connected:
+                raise ValueError("Sign in to SimTX in Accounts before enabling its output.")
+            server_id = simtx_server_ids.get(simtx_server_choice_var.get(), "")
+            station_id = simtx_station_ids.get(simtx_station_choice_var.get(), "")
+            antenna_id = simtx_antenna_ids.get(simtx_antenna_choice_var.get(), "")
+            if not server_id or not station_id:
+                raise ValueError("Select an online SimTX server and a station or satellite.")
+            try:
+                frequency_hz = float(simtx_frequency_var.get()) * 1_000_000.0
+                simtx_settings = {
+                    "server_id": server_id, "station_id": station_id,
+                    "antenna_id": antenna_id, "rig_id": simtx_rig_id_var.get().strip(),
+                    "modulation": simtx_modulation_var.get().strip().upper(),
+                    "frequency_hz": frequency_hz,
+                    "power_watts": float(simtx_power_watts_var.get()),
+                    "audio_gain": float(simtx_audio_gain_var.get()),
+                    "bandwidth_hz": float(simtx_bandwidth_var.get()),
+                    "audio_low_cut_hz": float(simtx_low_cut_var.get()),
+                    "duty_cycle": float(simtx_duty_cycle_var.get()),
+                    "sample_rate": 48_000,
+                }
+            except (TypeError, ValueError) as exc:
+                raise ValueError("SimTX frequency and transmitter parameters must be numeric.") from exc
+            numeric_settings = (
+                frequency_hz,
+                simtx_settings["power_watts"],
+                simtx_settings["audio_gain"],
+                simtx_settings["bandwidth_hz"],
+                simtx_settings["audio_low_cut_hz"],
+                simtx_settings["duty_cycle"],
+            )
+            if not all(math.isfinite(value) for value in numeric_settings):
+                raise ValueError("SimTX transmitter settings must be finite numbers.")
+            if frequency_hz <= 0 or simtx_settings["power_watts"] < 0:
+                raise ValueError("SimTX frequency must be positive and power cannot be negative.")
+            if simtx_settings["audio_gain"] < 0 or simtx_settings["bandwidth_hz"] <= 0 or simtx_settings["audio_low_cut_hz"] < 0:
+                raise ValueError("SimTX audio gain and low-cut cannot be negative; bandwidth must be positive.")
+            if not 0 <= simtx_settings["duty_cycle"] <= 1:
+                raise ValueError("SimTX duty cycle must be between 0 and 1.")
 
         icecast_configuration_errors: list[str] = []
         selected_icecast_destinations = []
@@ -1856,6 +1924,8 @@ def build_app() -> None:
             "icecast_bitrate_kbps": icecast_bitrate_kbps,
             "icecast_server_settings": dict(icecast_server_settings),
             "txity_enabled": txity_enabled,
+            "simtx_enabled": simtx_enabled,
+            "simtx_settings": simtx_settings,
             "frequency_retry_context": retry_context,
         }
 
@@ -1873,6 +1943,8 @@ def build_app() -> None:
             icecast_bitrate_kbps=request["icecast_bitrate_kbps"],
             icecast_server_settings=request["icecast_server_settings"],
             txity_enabled=request["txity_enabled"],
+            simtx_enabled=request["simtx_enabled"],
+            simtx_settings=request["simtx_settings"],
         )
         live_reconfigure_state["active_request"] = request
         tx_status_var.set("Preparing transmission...")
@@ -1894,6 +1966,8 @@ def build_app() -> None:
             "icecast_bitrate_kbps",
             "icecast_server_settings",
             "txity_enabled",
+            "simtx_enabled",
+            "simtx_settings",
         )
         return all(left.get(key) == right.get(key) for key in keys)
 
@@ -2334,21 +2408,13 @@ def build_app() -> None:
             "Output destinations",
             font=("Segoe UI", 15, "bold"),
         ).pack(anchor="w", pady=(0, 4))
-        make_label(
-            icecast_card,
-            "Choose which providers receive the selected audio. Each provider can be opened, disabled, and reordered independently.",
-            font=("Segoe UI", 9, "normal"),
-            color=palette["mutedForeground"],
-            wraplength=850,
-        ).pack(anchor="w", pady=(0, 10))
-
         output_rows_container = ttk.Frame(icecast_card)
         output_rows_container.pack(fill="x")
         output_row_widgets: dict[str, ttk.LabelFrame] = {}
         output_row_bodies: dict[str, ttk.Frame] = {}
         output_row_title_buttons: dict[str, ttk.Button] = {}
         output_row_drag_handles: dict[str, ttk.Button] = {}
-        output_row_expanded = {"txity": True, "icecast": True}
+        output_row_expanded = {"txity": True, "simtx": True, "icecast": True}
         output_drag_state: dict[str, Any] = {
             "provider": None,
             "changed": False,
@@ -2411,7 +2477,7 @@ def build_app() -> None:
                 output_row_expanded[provider_name] = True
             output_row_title_buttons[provider_name].configure(
                 text=(
-                    ("TXITY" if provider_name == "txity" else "Icecast")
+                    {"txity": "TXITY", "simtx": "SimTX", "icecast": "Icecast"}[provider_name]
                     + ("  \u25be" if output_row_expanded[provider_name] else "  \u25b8")
                 )
             )
@@ -2490,18 +2556,97 @@ def build_app() -> None:
             output_row_bodies[provider_name] = body
             return body
 
-        txity_output_body = create_output_provider_row(
-            "txity",
-            "TXITY",
-            txity_output_enabled_var,
-        )
-        make_label(
-            txity_output_body,
-            "Sends the selected audio to the TXITY virtual transmitter using your signed-in TXITY session.",
-            font=("Segoe UI", 9, "normal"),
-            color=palette["mutedForeground"],
-            wraplength=850,
-        ).pack(anchor="w", pady=(0, 4))
+        txity_output_body = create_output_provider_row("txity", "TXITY", txity_output_enabled_var)
+
+        simtx_output_body = create_output_provider_row("simtx", "SimTX", simtx_output_enabled_var)
+        make_label(simtx_output_body, "Server", font=("Segoe UI", 9, "bold")).pack(anchor="w")
+        simtx_server_picker = ttk.Combobox(simtx_output_body, textvariable=simtx_server_choice_var, state="readonly", width=42)
+        simtx_server_picker.pack(fill="x", pady=(2, 8))
+        make_label(simtx_output_body, "Station / satellite", font=("Segoe UI", 9, "bold")).pack(anchor="w")
+        simtx_station_picker = ttk.Combobox(simtx_output_body, textvariable=simtx_station_choice_var, state="readonly", width=42)
+        simtx_station_picker.pack(fill="x", pady=(2, 8))
+        make_label(simtx_output_body, "Antenna", font=("Segoe UI", 9, "bold")).pack(anchor="w")
+        simtx_antenna_picker = ttk.Combobox(simtx_output_body, textvariable=simtx_antenna_choice_var, state="readonly", width=42)
+        simtx_antenna_picker.pack(fill="x", pady=(2, 8))
+
+        simtx_settings_grid = ttk.Frame(simtx_output_body)
+        simtx_settings_grid.pack(fill="x")
+        simtx_setting_vars = [
+            ("Frequency (MHz)", simtx_frequency_var), ("Power (W)", simtx_power_watts_var),
+            ("Audio gain", simtx_audio_gain_var), ("Bandwidth (Hz)", simtx_bandwidth_var),
+            ("Audio low-cut (Hz)", simtx_low_cut_var), ("Duty cycle (0-1)", simtx_duty_cycle_var),
+            ("Rig ID (optional)", simtx_rig_id_var),
+        ]
+        for index, (caption, variable) in enumerate(simtx_setting_vars):
+            field = ttk.Frame(simtx_settings_grid)
+            field.grid(row=index // 2, column=index % 2, sticky="ew", padx=(0, 12), pady=4)
+            make_label(field, caption, font=("Segoe UI", 9, "bold")).pack(anchor="w")
+            ttk.Entry(field, textvariable=variable).pack(fill="x")
+        simtx_settings_grid.grid_columnconfigure(0, weight=1)
+        simtx_settings_grid.grid_columnconfigure(1, weight=1)
+        make_label(simtx_output_body, "Modulation", font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(8, 2))
+        simtx_modulation_picker = ttk.Combobox(simtx_output_body, textvariable=simtx_modulation_var, values=("AM", "FM", "USB", "LSB", "CW", "DIGI"), state="readonly", width=20)
+        simtx_modulation_picker.pack(anchor="w")
+        make_label(simtx_output_body, variable=simtx_output_status_var, font=("Segoe UI", 9)).pack(anchor="w", pady=(8, 0))
+
+        def selected_simtx_station() -> dict[str, Any] | None:
+            station_id = simtx_station_ids.get(simtx_station_choice_var.get(), "")
+            return next((item for item in simtx_directory_stations if str(item.get("station_id") or item.get("stationId") or item.get("id") or "") == station_id), None)
+
+        def refresh_simtx_antennas(*_args) -> None:
+            station = selected_simtx_station()
+            antennas = station.get("antennas", []) if isinstance(station, dict) else []
+            simtx_antenna_ids.clear()
+            labels = []
+            for antenna in antennas if isinstance(antennas, list) else []:
+                if not isinstance(antenna, dict):
+                    continue
+                antenna_id = str(antenna.get("antennaId") or antenna.get("id") or "")
+                if antenna_id:
+                    label = str(antenna.get("name") or antenna.get("displayName") or antenna_id)
+                    simtx_antenna_ids[label] = antenna_id
+                    labels.append(label)
+            simtx_antenna_picker.configure(values=labels)
+            if simtx_antenna_choice_var.get() not in labels:
+                simtx_antenna_choice_var.set(labels[0] if labels else "")
+
+        def update_simtx_selectors(servers: list[dict[str, Any]], stations: list[dict[str, Any]]) -> None:
+            simtx_directory_servers[:] = [item for item in servers if isinstance(item, dict)]
+            simtx_directory_stations[:] = [item for item in stations if isinstance(item, dict)]
+            simtx_server_ids.clear()
+            server_labels = []
+            for item in simtx_directory_servers:
+                server_id = str(item.get("server_id") or item.get("serverId") or "")
+                if server_id:
+                    label = str(item.get("display_name") or item.get("displayName") or server_id)
+                    simtx_server_ids[label] = server_id
+                    server_labels.append(label)
+            simtx_server_picker.configure(values=server_labels)
+            if simtx_server_choice_var.get() not in server_labels:
+                simtx_server_choice_var.set(server_labels[0] if server_labels else "")
+            simtx_station_ids.clear()
+            station_labels = []
+            for item in simtx_directory_stations:
+                station_id = str(item.get("station_id") or item.get("stationId") or item.get("id") or "")
+                if station_id:
+                    name = str(item.get("name") or item.get("callsign") or station_id)
+                    kind = str(item.get("kind") or "").upper()
+                    label = f"{name} ({kind})" if kind else name
+                    simtx_station_ids[label] = station_id
+                    station_labels.append(label)
+            simtx_station_picker.configure(values=station_labels)
+            if simtx_station_choice_var.get() not in station_labels:
+                simtx_station_choice_var.set(station_labels[0] if station_labels else "")
+            refresh_simtx_antennas()
+            schedule_tx_settings_save()
+
+        simtx_widgets["update_directory"] = update_simtx_selectors
+        if simtx_directory_servers or simtx_directory_stations:
+            update_simtx_selectors(simtx_directory_servers, simtx_directory_stations)
+
+        simtx_station_picker.bind("<<ComboboxSelected>>", refresh_simtx_antennas)
+        simtx_server_picker.bind("<<ComboboxSelected>>", lambda _event: schedule_tx_settings_save())
+        simtx_antenna_picker.bind("<<ComboboxSelected>>", lambda _event: schedule_tx_settings_save())
 
         icecast_output_body = create_output_provider_row(
             "icecast",
@@ -5021,14 +5166,6 @@ def build_app() -> None:
             disconnect_discord,
             kind="tonal",
         ).pack(side="left")
-        make_label(
-            txity_card,
-            "TXITY authentication is handled by TXITY's official Discord sign-in page.",
-            font=("Segoe UI", 9, "normal"),
-            color=palette["mutedForeground"],
-            wraplength=780,
-        ).pack(anchor="w", pady=(18, 0))
-
         simtx_card = make_card(page, padding=16)
         simtx_card.pack(fill="x")
         make_label(
@@ -5204,7 +5341,7 @@ def build_app() -> None:
             shell_built = True
 
         requested = current_page
-        if not discord_authenticated and requested not in {"settings", "gate", "discord"}:
+        if not (discord_authenticated or simtx_account.connected) and requested not in {"settings", "gate", "discord"}:
             requested = "gate"
         if requested not in page_frames:
             requested = "transmit" if discord_authenticated else "gate"
@@ -5664,12 +5801,12 @@ def build_app() -> None:
                                 "Automatic browser session restore is disabled."
                             )
                         else:
-                            account_var.set("Checking saved Discord login...")
+                            account_var.set("Checking TXITY account...")
                             auth_status_var.set("Checking the saved TXITY browser session.")
                             auth_manager.restore_session()
                     elif not auth_enabled:
                         auth_status_var.set(
-                            "TXITY secure Discord sign-in is not enabled. The dashboard remains locked."
+                            "TXITY sign-in is unavailable because secure authentication is not enabled on the TXITY server."
                         )
 
             elif kind == "users_listing":
@@ -5806,8 +5943,15 @@ def build_app() -> None:
                     + f"\n\nYour stations ({len(stations)}):\n"
                     + ("\n".join(station_lines) if station_lines else "  No persistent stations found.")
                 )
+                simtx_directory_servers[:] = [item for item in servers if isinstance(item, dict)]
+                simtx_directory_stations[:] = [item for item in stations if isinstance(item, dict)]
+                directory_callback = simtx_widgets.get("update_directory")
+                if callable(directory_callback):
+                    directory_callback(servers, stations)
                 simtx_auth_status_var.set("SimTX account data refreshed.")
 
+            elif kind == "tx_simtx_state":
+                simtx_output_status_var.set(str(event.get("text") or event.get("state") or ""))
             elif kind == "simtx_directory_error":
                 details = safe_error_text(str(event.get("text") or "SimTX directory refresh failed."), 800)
                 simtx_auth_status_var.set(f"Could not refresh SimTX account data: {details}")
@@ -5858,8 +6002,8 @@ def build_app() -> None:
                     auth_status_var.set("TXITY returned an invalid Discord session.")
 
             elif kind == "auth_restore_missing":
-                account_var.set("Discord sign-in required")
-                auth_status_var.set("No saved Discord session was found. Sign in to continue.")
+                account_var.set("TXITY sign-in required")
+                auth_status_var.set("No saved TXITY session was found.")
                 build_shell()
 
             elif kind == "auth_signed_out":
@@ -5868,7 +6012,7 @@ def build_app() -> None:
                 clear_auth_token()
                 client.set_discord_auth(None, None)
                 discord_authenticated = False
-                account_var.set("Not signed in to Discord")
+                account_var.set("Not signed in to TXITY")
                 auth_status_var.set("TXITY's Discord session was disconnected.")
                 build_shell()
 
