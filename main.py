@@ -4973,71 +4973,158 @@ def build_app() -> None:
         else:
             update_install_button.configure(state="disabled")
 
-    def show_discord(parent: ttk.Frame) -> None:
-        page = ttk.Frame(parent)
-        page.pack(fill="both", expand=True)
-
+    def show_accounts(parent: ttk.Frame) -> None:
+        page, _canvas = create_scrollable_page(parent)
         make_label(
             page,
-            "Discord account",
-            font=("Segoe UI", 25, "bold"),
-        ).pack(anchor="w", pady=(8, 18))
-
-        card = make_card(page, padding=16)
-        card.pack(fill="x")
-
+            "Accounts",
+            font=("Segoe UI", 27, "bold"),
+        ).pack(anchor="w", pady=(6, 2))
         make_label(
-            card,
+            page,
+            "Manage the separate identities used by each simulator.",
+            font=("Segoe UI", 10, "normal"),
+            color=palette["mutedForeground"],
+        ).pack(anchor="w", pady=(0, 18))
+
+        txity_card = make_card(page, padding=16)
+        txity_card.pack(fill="x", pady=(0, 14))
+        make_label(
+            txity_card,
+            "TXITY account",
+            font=("Segoe UI", 17, "bold"),
+        ).pack(anchor="w", pady=(0, 8))
+        make_label(
+            txity_card,
             variable=account_var,
-            font=("Segoe UI", 15, "bold"),
-            
+            font=("Segoe UI", 12, "bold"),
         ).pack(anchor="w")
-
         make_label(
-            card,
+            txity_card,
             variable=auth_status_var,
             font=("Segoe UI", 10, "normal"),
             color=palette["mutedForeground"],
-            
             wraplength=780,
-        ).pack(anchor="w", pady=(10, 18))
-
-        buttons = ttk.Frame(card)
-        buttons.pack(anchor="w")
+        ).pack(anchor="w", pady=(8, 16))
+        txity_buttons = ttk.Frame(txity_card)
+        txity_buttons.pack(anchor="w")
         make_button(
-            buttons,
+            txity_buttons,
             "Sign in with Discord",
             on_sign_in,
             kind="primary",
         ).pack(side="left", padx=(0, 8))
         make_button(
-            buttons,
+            txity_buttons,
             "Disconnect Discord",
             disconnect_discord,
             kind="tonal",
         ).pack(side="left")
-
-        description = (
-            "MultiV uses TXITY's official Discord sign-in flow. Your website session "
-            "uses a separate browser profile. MultiV checks it each time the "
-            "desktop app starts. MultiV saves the TXITY session token in its per-user "
-            "configuration folder so headless mode can use it."
-        )
         make_label(
-            card,
-            description,
+            txity_card,
+            "TXITY authentication is handled by TXITY's official Discord sign-in page.",
             font=("Segoe UI", 9, "normal"),
             color=palette["mutedForeground"],
-            
             wraplength=780,
-        ).pack(anchor="w", pady=(22, 0))
-
-        make_label(
-            page,
-            f"Server: {BASE_URL}",
-            font=("Segoe UI", 9, "normal"),
-            color=palette["accent"],
         ).pack(anchor="w", pady=(18, 0))
+
+        simtx_card = make_card(page, padding=16)
+        simtx_card.pack(fill="x")
+        make_label(
+            simtx_card,
+            "SimTX account",
+            font=("Segoe UI", 17, "bold"),
+        ).pack(anchor="w", pady=(0, 8))
+        make_label(
+            simtx_card,
+            variable=simtx_account_var,
+            font=("Segoe UI", 12, "bold"),
+        ).pack(anchor="w")
+        make_label(
+            simtx_card,
+            variable=simtx_auth_status_var,
+            font=("Segoe UI", 10, "normal"),
+            color=palette["mutedForeground"],
+            wraplength=780,
+        ).pack(anchor="w", pady=(8, 14))
+
+        code_frame = ttk.Frame(simtx_card)
+        code_frame.pack(fill="x", pady=(0, 10))
+        make_label(
+            code_frame,
+            variable=simtx_device_code_var,
+            font=("Consolas", 21, "bold"),
+            color=palette["accent"],
+        ).pack(side="left", padx=(0, 16))
+        code_buttons = ttk.Frame(code_frame)
+        code_buttons.pack(side="left", anchor="center")
+        simtx_widgets["copy"] = make_button(
+            code_buttons,
+            "Copy code",
+            copy_simtx_device_code,
+            kind="tonal",
+        )
+        simtx_widgets["copy"].pack(side="left", padx=(0, 6))
+        simtx_widgets["open"] = make_button(
+            code_buttons,
+            "Open approval page",
+            open_simtx_approval_page,
+            kind="tonal",
+        )
+        simtx_widgets["open"].pack(side="left")
+
+        simtx_buttons = ttk.Frame(simtx_card)
+        simtx_buttons.pack(anchor="w", pady=(0, 14))
+        simtx_widgets["login"] = make_button(
+            simtx_buttons,
+            "Sign in with SimTX",
+            on_simtx_sign_in,
+            kind="primary",
+        )
+        simtx_widgets["login"].pack(side="left", padx=(0, 8))
+        simtx_widgets["cancel"] = make_button(
+            simtx_buttons,
+            "Cancel sign-in",
+            cancel_simtx_sign_in,
+            kind="tonal",
+        )
+        simtx_widgets["cancel"].pack(side="left", padx=(0, 8))
+        simtx_widgets["refresh"] = make_button(
+            simtx_buttons,
+            "Refresh account data",
+            refresh_simtx_directory,
+            kind="tonal",
+        )
+        simtx_widgets["refresh"].pack(side="left", padx=(0, 8))
+        simtx_widgets["disconnect"] = make_button(
+            simtx_buttons,
+            "Disconnect SimTX",
+            disconnect_simtx,
+            kind="tonal",
+        )
+        simtx_widgets["disconnect"].pack(side="left")
+        make_label(
+            simtx_card,
+            variable=simtx_directory_var,
+            font=("Segoe UI", 9, "normal"),
+            color=palette["mutedForeground"],
+            wraplength=780,
+        ).pack(anchor="w", pady=(4, 12))
+        make_label(
+            simtx_card,
+            "MultiV requests the game.transmit permission only. The short-lived access credential stays in memory; the rotating refresh credential is stored in the operating-system credential manager. You can revoke this device from your SimTX account page.",
+            font=("Segoe UI", 9, "normal"),
+            color=palette["mutedForeground"],
+            wraplength=780,
+        ).pack(anchor="w", pady=(6, 0))
+        make_label(
+            simtx_card,
+            "This adds SimTX account access and directory discovery. The main Transmit page still uses TXITY; SimTX audio transmission is a separate integration step.",
+            font=("Segoe UI", 9, "normal"),
+            color=palette["mutedForeground"],
+            wraplength=780,
+        ).pack(anchor="w", pady=(10, 0))
+        update_simtx_controls()
 
     def build_shell() -> None:
         nonlocal shell_frame, content_frame, nav_frame, station_cards_frame
