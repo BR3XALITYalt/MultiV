@@ -1135,13 +1135,6 @@ class TxityTransmitter:
         audio_queue = self._audio_queue
         simtx_audio_queue: queue.Queue[bytes] = queue.Queue(maxsize=64)
         simtx_worker: SimTxOutputWorker | None = None
-        if simtx_enabled:
-            simtx_worker = SimTxOutputWorker(
-                self.simtx_account, simtx_settings, simtx_audio_queue,
-                self.events, self._stop_event,
-                on_activity=lambda: announce_transmission_active("SimTX output is active."),
-            )
-            simtx_worker.start()
         icecast_broadcaster: IcecastBroadcaster | None = None
         local_icecast_server = None
         nfm_modulator = (
@@ -1193,6 +1186,17 @@ class TxityTransmitter:
                 return samples
             with nfm_modulator_lock:
                 return nfm_modulator.process(samples)
+
+        if simtx_enabled:
+            simtx_worker = SimTxOutputWorker(
+                self.simtx_account,
+                simtx_settings,
+                simtx_audio_queue,
+                self.events,
+                self._stop_event,
+                on_activity=lambda: announce_transmission_active("SimTX output is active."),
+            )
+            simtx_worker.start()
 
         simtx_audio_carry = bytearray()
 
