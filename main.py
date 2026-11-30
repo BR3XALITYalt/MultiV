@@ -1105,6 +1105,7 @@ def build_app() -> None:
         client.disconnect()
         save_tx_settings_now()
         auth_manager.close()
+        simtx_account.close()
         root.destroy()
 
     def restore_from_tray() -> None:
@@ -5189,7 +5190,7 @@ def build_app() -> None:
             page_canvases["transmit"] = active_scroll_canvas
             page_frames["transmit"].update_idletasks()
             active_scroll_canvas = None
-            show_discord(page_frames["discord"])
+            show_accounts(page_frames["discord"])
             page_canvases["discord"] = active_scroll_canvas
             page_frames["discord"].update_idletasks()
             active_scroll_canvas = None
@@ -5203,7 +5204,7 @@ def build_app() -> None:
             shell_built = True
 
         requested = current_page
-        if not discord_authenticated and requested not in {"settings", "gate"}:
+        if not discord_authenticated and requested not in {"settings", "gate", "discord"}:
             requested = "gate"
         if requested not in page_frames:
             requested = "transmit" if discord_authenticated else "gate"
@@ -5740,6 +5741,101 @@ def build_app() -> None:
                 station_status_var.set(details)
                 update_station_tree()
 
+            elif kind == "simtx_restore_missing":
+                simtx_account_var.set("Not connected to SimTX")
+                simtx_auth_status_var.set("No saved SimTX sign-in was found. Sign in to connect this account.")
+                update_simtx_controls()
+
+            elif kind == "simtx_restore_expired":
+                simtx_account_var.set("Not connected to SimTX")
+                simtx_auth_status_var.set(str(event.get("text") or "The saved SimTX sign-in is no longer valid."))
+                update_simtx_controls()
+
+            elif kind == "simtx_authorization":
+                simtx_login_state["verification_uri"] = str(event.get("verification_uri") or "")
+                simtx_device_code_var.set(str(event.get("user_code") or ""))
+                expires = max(1, int(event.get("expires_in") or 600))
+                simtx_auth_status_var.set(
+                    f"Approve the sign-in in your browser. This code expires in about {expires // 60} minutes."
+                )
+                update_simtx_controls()
+                try:
+                    if simtx_login_state["verification_uri"]:
+                        webbrowser.open(str(simtx_login_state["verification_uri"]))
+                except Exception:
+                    pass
+
+            elif kind == "simtx_waiting":
+                interval = max(1, int(event.get("interval") or 5))
+                simtx_auth_status_var.set(
+                    f"Waiting for approval from SimTX. Checking again in {interval} seconds..."
+                )
+
+            elif kind == "simtx_signed_in":
+                simtx_login_state["authorizing"] = False
+                simtx_login_state["verification_uri"] = ""
+                simtx_device_code_var.set("")
+                simtx_account_var.set("Connected to SimTX")
+                restored = event.get("restored") is True
+                simtx_auth_status_var.set(
+                    "Saved SimTX sign-in restored."
+                    if restored
+                    else "SimTX sign-in completed."
+                )
+                update_simtx_controls()
+
+            elif kind == "simtx_directory":
+                servers = event.get("servers") if isinstance(event.get("servers"), list) else []
+                stations = event.get("stations") if isinstance(event.get("stations"), list) else []
+                server_lines = [
+                    f"  {item.get('display_name') or item.get('server_id')} - "
+                    f"{item.get('host')}:{item.get('port')}"
+                    for item in servers
+                    if isinstance(item, dict)
+                ]
+                station_lines = [
+                    f"  {item.get('name') or 'Unnamed station'}"
+                    + (f" ({item.get('callsign')})" if item.get("callsign") else "")
+                    + (f" - {item.get('kind')}" if item.get("kind") else "")
+                    for item in stations
+                    if isinstance(item, dict)
+                ]
+                simtx_directory_var.set(
+                    f"Online servers ({len(servers)}):\n"
+                    + ("\n".join(server_lines) if server_lines else "  No servers are currently online.")
+                    + f"\n\nYour stations ({len(stations)}):\n"
+                    + ("\n".join(station_lines) if station_lines else "  No persistent stations found.")
+                )
+                simtx_auth_status_var.set("SimTX account data refreshed.")
+
+            elif kind == "simtx_directory_error":
+                details = safe_error_text(str(event.get("text") or "SimTX directory refresh failed."), 800)
+                simtx_auth_status_var.set(f"Could not refresh SimTX account data: {details}")
+
+            elif kind == "simtx_signed_out":
+                simtx_login_state["authorizing"] = False
+                simtx_login_state["verification_uri"] = ""
+                simtx_device_code_var.set("")
+                simtx_account_var.set("Not connected to SimTX")
+                simtx_directory_var.set("Sign in to load online servers and your persistent stations.")
+                simtx_auth_status_var.set(
+                    "Disconnected. The local refresh credential was deleted. Revoke this device on SimTX if you also want to remove its server-side authorization."
+                )
+                update_simtx_controls()
+
+            elif kind == "simtx_cancelled":
+                simtx_login_state["authorizing"] = False
+                simtx_login_state["verification_uri"] = ""
+                simtx_device_code_var.set("")
+                simtx_auth_status_var.set("SimTX sign-in was cancelled.")
+                update_simtx_controls()
+
+            elif kind == "simtx_error":
+                simtx_login_state["authorizing"] = False
+                details = safe_error_text(str(event.get("text") or "SimTX account error."), 1_000)
+                simtx_auth_status_var.set(details)
+                update_simtx_controls()
+
             elif kind == "auth_token":
                 tx_profile_initialized = False
                 token = event.get("token")
@@ -5821,6 +5917,10 @@ def build_app() -> None:
     root.bind("<Unmap>", handle_window_unmap, add="+")
 
     build_shell()
+    try:
+        simtx_account.restore_session()
+    except Exception as exc:
+        simtx_auth_status_var.set(safe_error_text(str(exc), 800))
     root.protocol("WM_DELETE_WINDOW", on_shutdown)
     if web_gui_enabled_var.get():
         try:
