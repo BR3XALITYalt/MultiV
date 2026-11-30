@@ -5,6 +5,7 @@ TXITY uses Discord OAuth. SimTX uses its own device authorization flow.
 from __future__ import annotations
 
 import json
+import math
 import os
 import queue
 import sys
@@ -1757,8 +1758,20 @@ def build_app() -> None:
                 }
             except (TypeError, ValueError) as exc:
                 raise ValueError("SimTX frequency and transmitter parameters must be numeric.") from exc
+            numeric_settings = (
+                frequency_hz,
+                simtx_settings["power_watts"],
+                simtx_settings["audio_gain"],
+                simtx_settings["bandwidth_hz"],
+                simtx_settings["audio_low_cut_hz"],
+                simtx_settings["duty_cycle"],
+            )
+            if not all(math.isfinite(value) for value in numeric_settings):
+                raise ValueError("SimTX transmitter settings must be finite numbers.")
             if frequency_hz <= 0 or simtx_settings["power_watts"] < 0:
                 raise ValueError("SimTX frequency must be positive and power cannot be negative.")
+            if simtx_settings["audio_gain"] < 0 or simtx_settings["bandwidth_hz"] <= 0 or simtx_settings["audio_low_cut_hz"] < 0:
+                raise ValueError("SimTX audio gain and low-cut cannot be negative; bandwidth must be positive.")
             if not 0 <= simtx_settings["duty_cycle"] <= 1:
                 raise ValueError("SimTX duty cycle must be between 0 and 1.")
 
