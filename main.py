@@ -5793,7 +5793,7 @@ def build_app() -> None:
                             auth_manager.restore_session()
                     elif not auth_enabled:
                         auth_status_var.set(
-                            "TXITY secure Discord sign-in is not enabled. The dashboard remains locked."
+                            "TXITY sign-in is unavailable because secure authentication is not enabled on the TXITY server."
                         )
 
             elif kind == "users_listing":
@@ -5990,7 +5990,7 @@ def build_app() -> None:
 
             elif kind == "auth_restore_missing":
                 account_var.set("TXITY sign-in required")
-                auth_status_var.set("No saved Discord session was found. Sign in to continue.")
+                auth_status_var.set("No saved TXITY session was found.")
                 build_shell()
 
             elif kind == "auth_signed_out":
