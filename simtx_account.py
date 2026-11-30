@@ -121,13 +121,21 @@ class SimTxAccountManager:
         self._login_cancel: threading.Event | None = None
         self._login_thread: threading.Thread | None = None
         self._restore_thread: threading.Thread | None = None
+        self._session_generation = 0
+        self._signout_in_progress = False
         self._closed = False
 
     def _emit(self, kind: str, **values: Any) -> None:
         with self._lock:
-            if self._closed:
-                return
-        self.events.put({"kind": kind, **values})
+            if not self._closed:
+                self.events.put({"kind": kind, **values})
+
+    def _emit_for_generation(self, generation: int, kind: str, **values: Any) -> bool:
+        with self._lock:
+            if self._closed or generation != self._session_generation:
+                return False
+            self.events.put({"kind": kind, **values})
+            return True
 
     def _credential_store(self) -> Any:
         with self._lock:
@@ -144,9 +152,9 @@ class SimTxAccountManager:
         """Return a valid access credential, refreshing and persisting rotation as needed."""
         with self._lock:
             manager = self._credential_manager
-        if manager is None:
-            raise RuntimeError("Sign in to SimTX before requesting an account credential.")
-        return manager.access_credential()
+            if manager is None:
+                raise RuntimeError("Sign in to SimTX before requesting an account credential.")
+            return manager.access_credential()
 
     def restore_session(self) -> threading.Thread:
         """Restore the account using the stored refresh credential, if one exists."""
@@ -155,8 +163,10 @@ class SimTxAccountManager:
                 raise RuntimeError("The SimTX account manager is closed.")
             if self._restore_thread is not None and self._restore_thread.is_alive():
                 return self._restore_thread
+            generation = self._session_generation
             thread = threading.Thread(
                 target=self._restore_worker,
+                args=(generation,),
                 daemon=True,
                 name="simtx-account-restore",
             )
@@ -164,48 +174,60 @@ class SimTxAccountManager:
         thread.start()
         return thread
 
-    def _restore_worker(self) -> None:
+    def _restore_worker(self, generation: int) -> None:
         try:
             store = self._credential_store()
             refresh_credential = store.load()
             if not refresh_credential:
-                self._emit("simtx_restore_missing")
+                self._emit_for_generation(generation, "simtx_restore_missing")
                 return
 
             credentials = self.account.refresh_credentials(refresh_credential)
-            store.save(credentials.refresh_credential)
-            self._set_credentials(credentials, store, restored=True)
-            self._load_directory()
+            if not self._set_credentials(credentials, store, generation, restored=True):
+                return
+            self._load_directory(generation)
         except SimTxApiError as exc:
             if exc.code in {"invalid_grant", "refresh_reuse_detected", "expired_token"}:
-                try:
-                    self._credential_store().delete()
-                except Exception:
-                    pass
-                self._clear_credentials()
-                self._emit(
+                with self._lock:
+                    if self._closed or generation != self._session_generation:
+                        return
+                    try:
+                        self._credential_store().delete()
+                    except Exception:
+                        pass
+                    old_manager = self._credential_manager
+                    self._credential_manager = None
+                    if old_manager is not None:
+                        old_manager.clear()
+                self._emit_for_generation(
+                    generation,
                     "simtx_restore_expired",
                     text="The saved SimTX sign-in has expired or was revoked. Sign in again.",
                 )
             else:
-                self._emit("simtx_error", text=str(exc))
+                self._emit_for_generation(generation, "simtx_error", text=str(exc))
         except Exception as exc:
-            self._emit("simtx_error", text=str(exc))
+            self._emit_for_generation(generation, "simtx_error", text=str(exc))
 
     def start_login(self) -> threading.Thread:
         """Begin the SimTX device authorization flow."""
         with self._lock:
             if self._closed:
                 raise RuntimeError("The SimTX account manager is closed.")
+            if self._signout_in_progress:
+                raise RuntimeError("SimTX is still disconnecting. Try again when that finishes.")
             if self._credential_manager is not None:
                 raise RuntimeError("A SimTX account is already connected.")
+            if self._restore_thread is not None and self._restore_thread.is_alive():
+                raise RuntimeError("The saved SimTX account is still being checked. Try again shortly.")
             if self._login_thread is not None and self._login_thread.is_alive():
                 raise RuntimeError("A SimTX sign-in is already in progress.")
+            generation = self._session_generation
             cancel_event = threading.Event()
             self._login_cancel = cancel_event
             thread = threading.Thread(
                 target=self._login_worker,
-                args=(cancel_event,),
+                args=(cancel_event, generation),
                 daemon=True,
                 name="simtx-device-login",
             )
@@ -213,7 +235,11 @@ class SimTxAccountManager:
         thread.start()
         return thread
 
-    def _login_worker(self, cancel_event: threading.Event) -> None:
+    def _login_worker(
+        self,
+        cancel_event: threading.Event,
+        generation: int,
+    ) -> None:
         try:
             store = self._credential_store()
             authorization = self.account.begin_device_login(
@@ -223,7 +249,8 @@ class SimTxAccountManager:
             if cancel_event.is_set():
                 raise SimTxLoginCancelled("SimTX sign-in was cancelled.")
 
-            self._emit(
+            self._emit_for_generation(
+                generation,
                 "simtx_authorization",
                 user_code=authorization.user_code,
                 verification_uri=authorization.verification_uri_complete,
@@ -233,23 +260,26 @@ class SimTxAccountManager:
             credentials = self._login_waiter(
                 self.account,
                 authorization,
-                on_wait=lambda interval: self._emit(
+                on_wait=lambda interval: self._emit_for_generation(
+                    generation,
                     "simtx_waiting",
                     interval=int(interval),
                 ),
                 cancel_event=cancel_event,
             )
-            if cancel_event.is_set():
+            if not self._set_credentials(
+                credentials,
+                store,
+                generation,
+                restored=False,
+                cancel_event=cancel_event,
+            ):
                 raise SimTxLoginCancelled("SimTX sign-in was cancelled.")
-
-            # Save the rotated refresh token before exposing the new session.
-            store.save(credentials.refresh_credential)
-            self._set_credentials(credentials, store, restored=False)
-            self._load_directory()
+            self._load_directory(generation)
         except SimTxLoginCancelled:
-            self._emit("simtx_cancelled")
+            self._emit_for_generation(generation, "simtx_cancelled")
         except Exception as exc:
-            self._emit("simtx_error", text=str(exc))
+            self._emit_for_generation(generation, "simtx_error", text=str(exc))
         finally:
             with self._lock:
                 if self._login_cancel is cancel_event:
@@ -267,40 +297,67 @@ class SimTxAccountManager:
         self,
         credentials: SimTxCredentials,
         store: Any,
+        generation: int,
         *,
         restored: bool,
-    ) -> None:
-        manager = SimTxCredentialManager(
-            self.account,
-            credentials,
-            persist_refresh=store.save,
-        )
+        cancel_event: threading.Event | None = None,
+    ) -> bool:
         with self._lock:
-            self._credential_manager = manager
-        self._emit(
-            "simtx_signed_in",
-            restored=bool(restored),
-            scope=credentials.scope,
-        )
+            if (
+                self._closed
+                or generation != self._session_generation
+                or (cancel_event is not None and cancel_event.is_set())
+            ):
+                return False
 
-    def _clear_credentials(self) -> None:
-        with self._lock:
-            manager = self._credential_manager
-            self._credential_manager = None
-        if manager is not None:
-            manager.clear()
+            # Persist the new refresh token before exposing the session.
+            # Holding the manager lock prevents sign-out from racing this write.
+            store.save(credentials.refresh_credential)
+            manager = SimTxCredentialManager(
+                self.account,
+                credentials,
+                persist_refresh=store.save,
+            )
+            self._credential_manager = manager
+            self.events.put({
+                "kind": "simtx_signed_in",
+                "restored": bool(restored),
+                "scope": credentials.scope,
+            })
+            return True
 
     def sign_out(self) -> threading.Thread:
         """Forget local credentials; SimTX device revocation remains account-side."""
-        self.cancel_login()
-        self._clear_credentials()
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("The SimTX account manager is closed.")
+            self._session_generation += 1
+            generation = self._session_generation
+            self._signout_in_progress = True
+            cancel_event = self._login_cancel
+            manager = self._credential_manager
+            self._credential_manager = None
+            if manager is not None:
+                manager.clear()
+
+        if cancel_event is not None:
+            cancel_event.set()
 
         def worker() -> None:
             try:
                 self._credential_store().delete()
-                self._emit("simtx_signed_out")
             except Exception as exc:
-                self._emit("simtx_error", text=str(exc))
+                with self._lock:
+                    if generation == self._session_generation:
+                        self._signout_in_progress = False
+                self._emit_for_generation(generation, "simtx_error", text=str(exc))
+                return
+
+            with self._lock:
+                if self._closed or generation != self._session_generation:
+                    return
+                self._signout_in_progress = False
+                self.events.put({"kind": "simtx_signed_out"})
 
         thread = threading.Thread(
             target=worker,
@@ -312,12 +369,16 @@ class SimTxAccountManager:
 
     def refresh_directory(self) -> threading.Thread | None:
         """Refresh online servers and the signed-in user's persistent stations."""
+        with self._lock:
+            if self._closed or self._credential_manager is None:
+                return None
+            generation = self._session_generation
         if not self._directory_lock.acquire(blocking=False):
             return None
 
         def worker() -> None:
             try:
-                self._load_directory()
+                self._load_directory(generation)
             finally:
                 self._directory_lock.release()
 
@@ -329,46 +390,52 @@ class SimTxAccountManager:
         thread.start()
         return thread
 
-    def _load_directory(self) -> None:
+    def _load_directory(self, generation: int) -> None:
         try:
             with self._lock:
+                if self._closed or generation != self._session_generation:
+                    return
                 manager = self._credential_manager
-            if manager is None:
-                return
+                if manager is None:
+                    return
+                access = manager.access_credential()
 
-            access = manager.access_credential()
             servers = self.account.list_servers(access)
             stations = self.account.list_stations(access)
-            self._emit(
+            server_data = [
+                {
+                    "server_id": item.server_id,
+                    "display_name": item.display_name,
+                    "host": item.host,
+                    "port": item.port,
+                    "description": item.description,
+                    "features": list(item.features),
+                }
+                for item in servers
+            ]
+            station_data = [
+                {
+                    "station_id": str(item.get("stationId") or ""),
+                    "name": str(item.get("name") or "Unnamed station"),
+                    "callsign": str(item.get("callsign") or ""),
+                    "kind": str(item.get("kind") or ""),
+                    "state": str(item.get("state") or ""),
+                }
+                for item in stations
+            ]
+            self._emit_for_generation(
+                generation,
                 "simtx_directory",
-                servers=[
-                    {
-                        "server_id": item.server_id,
-                        "display_name": item.display_name,
-                        "host": item.host,
-                        "port": item.port,
-                        "description": item.description,
-                        "features": list(item.features),
-                    }
-                    for item in servers
-                ],
-                stations=[
-                    {
-                        "station_id": str(item.get("stationId") or ""),
-                        "name": str(item.get("name") or "Unnamed station"),
-                        "callsign": str(item.get("callsign") or ""),
-                        "kind": str(item.get("kind") or ""),
-                        "state": str(item.get("state") or ""),
-                    }
-                    for item in stations
-                ],
+                servers=server_data,
+                stations=station_data,
             )
         except Exception as exc:
-            self._emit("simtx_directory_error", text=str(exc))
+            self._emit_for_generation(generation, "simtx_directory_error", text=str(exc))
 
     def close(self) -> None:
         with self._lock:
             self._closed = True
+            self._session_generation += 1
             cancel_event = self._login_cancel
             manager = self._credential_manager
             self._credential_manager = None
