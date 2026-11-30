@@ -2578,7 +2578,7 @@ def build_app() -> None:
 
         def selected_simtx_station() -> dict[str, Any] | None:
             station_id = simtx_station_ids.get(simtx_station_choice_var.get(), "")
-            return next((item for item in simtx_directory_stations if str(item.get("stationId") or item.get("id") or "") == station_id), None)
+            return next((item for item in simtx_directory_stations if str(item.get("station_id") or item.get("stationId") or item.get("id") or "") == station_id), None)
 
         def refresh_simtx_antennas(*_args) -> None:
             station = selected_simtx_station()
@@ -2614,7 +2614,7 @@ def build_app() -> None:
             simtx_station_ids.clear()
             station_labels = []
             for item in simtx_directory_stations:
-                station_id = str(item.get("stationId") or item.get("id") or "")
+                station_id = str(item.get("station_id") or item.get("stationId") or item.get("id") or "")
                 if station_id:
                     name = str(item.get("name") or item.get("callsign") or station_id)
                     kind = str(item.get("kind") or "").upper()
