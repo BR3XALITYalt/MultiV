@@ -10,7 +10,7 @@ import threading
 import time
 from typing import Any, Callable
 
-from simtx_api import SimTxGameConnection
+from simtx_api import SimTxGameConnection, SimTxSessionStatusError
 
 
 class SimTxOutputWorker:
@@ -105,6 +105,7 @@ class SimTxOutputWorker:
         retry = 0
         connection = None
         next_frame_at = 0.0
+        terminal_error: str | None = None
         try:
             while not self.stop_event.is_set():
                 if connection is None:
@@ -116,6 +117,12 @@ class SimTxOutputWorker:
                         self._emit("connected", "SimTX transmitter admitted.")
                         if self.on_activity is not None:
                             self.on_activity()
+                    except SimTxSessionStatusError as exc:
+                        terminal_error = str(exc)
+                        break
+                    except ValueError as exc:
+                        terminal_error = f"Invalid SimTX output settings: {exc}"
+                        break
                     except Exception as exc:
                         retry += 1
                         delay = min(15.0, float(2 ** min(retry - 1, 4)))
@@ -155,4 +162,7 @@ class SimTxOutputWorker:
                 except Exception:
                     pass
             self._connection = None
-            self._emit("disconnected", "SimTX output stopped.")
+            if terminal_error:
+                self._emit("rejected", terminal_error)
+            else:
+                self._emit("disconnected", "SimTX output stopped.")
