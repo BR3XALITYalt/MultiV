@@ -36,7 +36,7 @@ python -m pip install -r requirements.txt
 python main.py
 ```
 
-The Linux requirements install the Qt WebView backend used for Discord sign-in. Your desktop session must provide a working Qt display environment.
+The Linux requirements install the Qt WebView backend used for Discord sign-in. Your desktop session must provide a working Qt display environment. SimTX sign-in also requires an available desktop credential service such as Secret Service/libsecret or KWallet; MultiV will not save SimTX refresh credentials in a plain-text file.
 
 MultiV uses PortAudio for microphone input. Desktop-audio capture uses a PulseAudio or PipeWire monitor source exposed as an input device. Select **Desktop audio (output loopback)** and choose the matching monitor source.
 
