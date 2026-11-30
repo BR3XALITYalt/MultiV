@@ -36,6 +36,17 @@ ROLE_TX_AUDIO = 2
 AUTH_KIND_GAME_TICKET = 1
 HELLO_STATUS_ACCEPTED = 1
 SESSION_STATE_BOUND = 1
+SESSION_STATE_REJECTED = 2
+SESSION_STATE_ENDED = 3
+SESSION_STATE_UPDATED = 4
+
+SIMTX_MODULATIONS = frozenset({
+    "AM_DSB_FC", "AM_DSB_SC", "USB", "LSB", "CW",
+    "NFM", "WFM", "IQ", "WSPR", "FT8",
+})
+SIMTX_AUDIO_MODULATIONS = (
+    "AM_DSB_FC", "AM_DSB_SC", "USB", "LSB", "NFM", "WFM",
+)
 
 _MAX_HTTP_BODY = 2 * 1024 * 1024
 
@@ -69,6 +80,19 @@ class SimTxApiError(SimTxError):
 
 class SimTxProtocolError(SimTxError):
     """A TLS or game-protocol error."""
+
+
+class SimTxSessionStatusError(SimTxProtocolError):
+    """A transmitter session explicitly rejected or ended by the server."""
+
+    def __init__(self, state: int, code: int, reason: str) -> None:
+        self.state = int(state)
+        self.code = int(code)
+        self.reason = str(reason or "No reason supplied.")
+        super().__init__(
+            f"SimTX refused the transmitter session "
+            f"(state {self.state}, code {self.code}): {self.reason}"
+        )
 
 
 class SimTxLoginCancelled(SimTxError):
@@ -643,6 +667,12 @@ def build_transmitter_start(
     source_type: str = "AUDIO_STREAM",
 ) -> bytes:
     """Build the v25 station-bound TransmitterStart message."""
+    normalized_modulation = str(modulation).strip().upper()
+    if normalized_modulation not in SIMTX_MODULATIONS:
+        raise ValueError(
+            f"Unsupported SimTX modulation '{normalized_modulation}'. "
+            f"Valid modes: {', '.join(sorted(SIMTX_MODULATIONS))}."
+        )
     if not math.isfinite(frequency_hz) or frequency_hz <= 0:
         raise ValueError("Frequency must be a positive finite value in hertz.")
     if not math.isfinite(power_watts) or power_watts < 0:
@@ -665,7 +695,7 @@ def build_transmitter_start(
     site = proto_bytes(1, station_binding)  # SessionSite.station
     return b"".join((
         proto_bytes(1, site),
-        proto_bytes(3, str(modulation)),
+        proto_bytes(3, normalized_modulation),
         proto_fixed64(4, frequency_hz),
         proto_fixed32(5, power_watts),
         proto_bytes(6, str(source_type)),
@@ -798,12 +828,13 @@ class SimTxGameConnection:
             if frame.member_number == 10:  # SessionStatus
                 status = decode_proto_fields(frame.payload)
                 state = int(_first(status, 1, 0))
-                if state != SESSION_STATE_BOUND:
+                if state in {SESSION_STATE_REJECTED, SESSION_STATE_ENDED}:
                     code = int(_first(status, 3, 0))
                     reason = _first_text(status, 2)
+                    raise SimTxSessionStatusError(state, code, reason)
+                if state not in {SESSION_STATE_BOUND, SESSION_STATE_UPDATED}:
                     raise SimTxProtocolError(
-                        f"SimTX refused the transmitter session (state {state}, code {code}): "
-                        f"{reason or 'No reason supplied.'}"
+                        f"SimTX sent an unexpected transmitter session state: {state}."
                     )
             elif frame.member_number == 3:  # Error
                 error = decode_proto_fields(frame.payload)
