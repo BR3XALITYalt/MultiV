@@ -2647,6 +2647,10 @@ def build_app() -> None:
             refresh_simtx_antennas()
             schedule_tx_settings_save()
 
+        simtx_widgets["update_directory"] = update_simtx_selectors
+        if simtx_directory_servers or simtx_directory_stations:
+            update_simtx_selectors(simtx_directory_servers, simtx_directory_stations)
+
         simtx_station_picker.bind("<<ComboboxSelected>>", refresh_simtx_antennas)
         simtx_server_picker.bind("<<ComboboxSelected>>", lambda _event: schedule_tx_settings_save())
         simtx_antenna_picker.bind("<<ComboboxSelected>>", lambda _event: schedule_tx_settings_save())
@@ -5954,7 +5958,11 @@ def build_app() -> None:
                     + f"\n\nYour stations ({len(stations)}):\n"
                     + ("\n".join(station_lines) if station_lines else "  No persistent stations found.")
                 )
-                update_simtx_selectors(servers, stations)
+                simtx_directory_servers[:] = [item for item in servers if isinstance(item, dict)]
+                simtx_directory_stations[:] = [item for item in stations if isinstance(item, dict)]
+                directory_callback = simtx_widgets.get("update_directory")
+                if callable(directory_callback):
+                    directory_callback(servers, stations)
                 simtx_auth_status_var.set("SimTX account data refreshed.")
 
             elif kind == "tx_simtx_state":
