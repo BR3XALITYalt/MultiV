@@ -130,6 +130,55 @@ class SimTxCredentialStoreTests(unittest.TestCase):
         store.save("refresh-token")
         self.assertEqual(store.load(), "refresh-token")
 
+    def test_accepts_chainer_with_only_os_backends(self) -> None:
+        keyring = FakeKeyring()
+        windows = type(
+            "WindowsBackend",
+            (),
+            {"__module__": "keyring.backends.Windows", "priority": 5},
+        )()
+        libsecret = type(
+            "LibSecretBackend",
+            (),
+            {"__module__": "keyring.backends.libsecret", "priority": 5},
+        )()
+        keyring.backend = type(
+            "ChainerBackend",
+            (),
+            {
+                "__module__": "keyring.backends.chainer",
+                "priority": 10,
+                "backends": [windows, libsecret],
+            },
+        )()
+        store = SimTxCredentialStore(keyring_module=keyring)
+        store.save("refresh-token")
+        self.assertEqual(store.load(), "refresh-token")
+
+    def test_rejects_chainer_containing_unapproved_backend(self) -> None:
+        keyring = FakeKeyring()
+        windows = type(
+            "WindowsBackend",
+            (),
+            {"__module__": "keyring.backends.Windows", "priority": 5},
+        )()
+        plaintext = type(
+            "PlaintextBackend",
+            (),
+            {"__module__": "keyring.backends.file", "priority": 1},
+        )()
+        keyring.backend = type(
+            "ChainerBackend",
+            (),
+            {
+                "__module__": "keyring.backends.chainer",
+                "priority": 10,
+                "backends": [windows, plaintext],
+            },
+        )()
+        with self.assertRaises(SimTxCredentialStoreError):
+            SimTxCredentialStore(keyring_module=keyring)
+
 
 class SimTxAccountManagerTests(unittest.TestCase):
     def test_restore_rotates_refresh_credential_and_loads_directory(self) -> None:
