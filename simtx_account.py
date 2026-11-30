@@ -27,6 +27,27 @@ _SECURE_BACKEND_MODULES = (
 )
 
 
+def _is_approved_credential_backend(backend: Any) -> bool:
+    """Accept only native OS stores, including a chainer of only OS stores."""
+    backend_class = type(backend)
+    backend_module = backend_class.__module__.casefold()
+    priority = getattr(backend, "priority", 0)
+
+    if not isinstance(priority, (int, float)) or priority <= 0:
+        return False
+
+    if backend_module == "keyring.backends.chainer":
+        chained_backends = getattr(backend, "backends", ())
+        return bool(chained_backends) and all(
+            _is_approved_credential_backend(item) for item in chained_backends
+        )
+
+    return any(
+        backend_module.startswith(name)
+        for name in _SECURE_BACKEND_MODULES
+    )
+
+
 class SimTxCredentialStoreError(RuntimeError):
     """The operating-system credential store is unavailable or unsuitable."""
 
@@ -57,17 +78,12 @@ class SimTxCredentialStore:
         backend_class = type(backend)
         backend_module = backend_class.__module__.casefold()
         backend_name = f"{backend_module}.{backend_class.__name__}"
-        priority = getattr(backend, "priority", 0)
 
-        if not any(backend_module.startswith(name) for name in _SECURE_BACKEND_MODULES):
+        if not _is_approved_credential_backend(backend):
             raise SimTxCredentialStoreError(
                 "MultiV requires Windows Credential Manager, macOS Keychain, "
-                "or a Linux Secret Service/KWallet store. The selected backend "
-                f"({backend_name}) is not an approved secure store."
-            )
-        if not isinstance(priority, (int, float)) or priority <= 0:
-            raise SimTxCredentialStoreError(
-                f"The selected credential store is not available: {backend_name}."
+                "or a Linux Secret Service/libsecret/KWallet store. The selected "
+                f"backend ({backend_name}) is not an approved secure store."
             )
 
         self._keyring = keyring_module
