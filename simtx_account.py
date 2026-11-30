@@ -162,6 +162,21 @@ class SimTxAccountManager:
         with self._lock:
             return self._credential_manager is not None
 
+    def list_servers(self) -> list[Any]:
+        return self.account.list_servers(self.access_credential())
+
+    def list_stations(self) -> list[dict[str, Any]]:
+        return self.account.list_stations(self.access_credential())
+
+    def create_game_ticket(
+        self, *, server_id: str, station_id: str,
+        antenna_id: str = "", rig_id: str = "",
+    ) -> Any:
+        return self.account.create_game_ticket(
+            self.access_credential(), server_id=server_id, station_id=station_id,
+            antenna_id=antenna_id or None, rig_id=rig_id or None,
+        )
+
     def access_credential(self) -> str:
         """Return a valid access credential, refreshing and persisting rotation as needed."""
         with self._lock:
