@@ -119,6 +119,17 @@ class SimTxCredentialStoreTests(unittest.TestCase):
         with self.assertRaises(SimTxCredentialStoreError):
             SimTxCredentialStore(keyring_module=keyring)
 
+    def test_accepts_native_libsecret_backend(self) -> None:
+        keyring = FakeKeyring()
+        keyring.backend = type(
+            "LibSecretBackend",
+            (),
+            {"__module__": "keyring.backends.libsecret", "priority": 5},
+        )()
+        store = SimTxCredentialStore(keyring_module=keyring)
+        store.save("refresh-token")
+        self.assertEqual(store.load(), "refresh-token")
+
 
 class SimTxAccountManagerTests(unittest.TestCase):
     def test_restore_rotates_refresh_credential_and_loads_directory(self) -> None:
