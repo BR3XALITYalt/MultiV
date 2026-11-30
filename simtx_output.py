@@ -5,7 +5,6 @@ changes TXITY or Icecast connection state.
 """
 from __future__ import annotations
 
-import math
 import queue
 import threading
 import time
@@ -105,6 +104,7 @@ class SimTxOutputWorker:
 
         retry = 0
         connection = None
+        next_frame_at = 0.0
         try:
             while not self.stop_event.is_set():
                 if connection is None:
@@ -133,7 +133,13 @@ class SimTxOutputWorker:
                     samples = np.frombuffer(frame, dtype="<f4")
                     if not samples.size or not np.isfinite(samples).all():
                         raise ValueError("SimTX received an empty or non-finite audio frame.")
+                    frame_duration = samples.size / max(1, int(self.settings.get("sample_rate", 48_000)))
+                    now = time.monotonic()
+                    if next_frame_at > now and self.stop_event.wait(next_frame_at - now):
+                        break
                     connection.send_audio_samples(samples)
+                    sent_at = time.monotonic()
+                    next_frame_at = max(next_frame_at, sent_at) + frame_duration
                 except Exception as exc:
                     self._emit("reconnecting", f"SimTX audio session was interrupted: {exc}")
                     try:
