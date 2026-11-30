@@ -24,6 +24,7 @@ class SimTxOutputWorker:
         stop_event: threading.Event,
         *,
         connection_factory: Callable[..., Any] = SimTxGameConnection.connect,
+        on_activity: Callable[[], None] | None = None,
     ) -> None:
         self.account = account
         self.settings = dict(settings)
@@ -31,6 +32,7 @@ class SimTxOutputWorker:
         self.events = events
         self.stop_event = stop_event
         self.connection_factory = connection_factory
+        self.on_activity = on_activity
         self._thread: threading.Thread | None = None
         self._connection: Any = None
 
@@ -112,6 +114,8 @@ class SimTxOutputWorker:
                         self._connection = connection
                         retry = 0
                         self._emit("connected", "SimTX transmitter admitted.")
+                        if self.on_activity is not None:
+                            self.on_activity()
                     except Exception as exc:
                         retry += 1
                         delay = min(15.0, float(2 ** min(retry - 1, 4)))
