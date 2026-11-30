@@ -32,6 +32,6 @@ A saved session is checked automatically when MultiV starts. **Disconnect SimTX*
 
 ## Current limitations
 
-This integration currently provides account sign-in and account-directory discovery. The main **Transmit** page still sends through TXITY. SimTX audio transmission, real-time sample pacing, live session telemetry, and reconnect handling are not yet integrated.
+The account directory also supplies the **SimTX** output selectors on the **Transmit** page. Choose an online server, persistent station or satellite, and antenna. The output uses a fresh game ticket and protocol-v25 TLS session, then streams Float32 audio frames independently of TXITY. Configure modulation, frequency, RF power in watts, audio gain, bandwidth, audio low-cut, and duty cycle in the SimTX output card. CW, DRM, and RADE are not supported by this audio path. Live-server interoperability and telemetry/heartbeat behavior still need validation.
 
 See the [SimTX API reference](https://wiki.simtx.net/index.php/SimTX_API), [device login](https://wiki.simtx.net/index.php/SimTX_API/Device_login), [server directory](https://wiki.simtx.net/index.php/SimTX_API/Server_directory), and [stations reference](https://wiki.simtx.net/index.php/SimTX_API/Stations).
