@@ -8,6 +8,7 @@ This guide covers setup details, audio sources, signal modes, and the browser co
 - [Signal modes](Signal-Modes.md)
 - [Browser control panel](Browser-Control-Panel.md)
 - [Configuration and command line](Configuration-and-CLI.md)
+- [SimTX account](SimTX-Account.md)
 
 For the short installation and transmission walkthrough, see the [main README](../README.md).
 
