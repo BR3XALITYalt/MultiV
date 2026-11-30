@@ -40,6 +40,7 @@ from drm_support import (
     prepare_drm_encoder,
 )
 from nfm_modulator import NFM_PROFILES, NFM_DEFAULT_PROFILE
+from simtx_account import SimTxAccountManager
 from transmitter import (
     TxityTransmitter,
     apply_nfm_transport,
@@ -112,6 +113,7 @@ def build_app() -> None:
     from multiv_theme import apply_ttkbootstrap_theme, register_ttkbootstrap_themes
     client = TxityClient()
     auth_manager = DiscordAuthManager(client.events)
+    simtx_account = SimTxAccountManager(client.events)
     transmitter = TxityTransmitter(client, client.events)
 
     theme_mode = "dark"
@@ -228,6 +230,12 @@ def build_app() -> None:
     connection_var = tk.StringVar(root, "Disconnected")
     account_var = tk.StringVar(root, "Not signed in to Discord")
     auth_status_var = tk.StringVar(root, "Checking TXITY server configuration...")
+    simtx_account_var = tk.StringVar(root, "Checking saved SimTX sign-in...")
+    simtx_auth_status_var = tk.StringVar(root, "Checking the operating-system credential store.")
+    simtx_device_code_var = tk.StringVar(root, "")
+    simtx_directory_var = tk.StringVar(root, "SimTX servers and stations have not been loaded.")
+    simtx_login_state = {"verification_uri": "", "authorizing": False}
+    simtx_widgets: dict[str, Any] = {}
     station_status_var = tk.StringVar(root, "Waiting for TXITY station data.")
     station_count_var = tk.StringVar(root, "0 stations")
 
