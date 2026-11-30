@@ -27,6 +27,10 @@ The first time RADE starts, MultiV downloads a platform-specific encoder package
 
 TXITY does not provide a RADE decoder or receive-audio stream to MultiV. RADE mode is transmit-only.
 
+For reception in OpenWebRX+, select **RADEU** for a MultiV transmission. MultiV sends RADE in USB with the modem signal above the suppressed-carrier reference; **RADEL** is the lower-sideband variant. Do not select the generic **FreeDV** mode, which invokes the separate FreeDV 1600 decoder.
+
+OpenWebRX+ also requires the external `webrx_rade_decode` executable. It is not included in the default `codec2` package. OpenWebRX+'s Feature Report must show `digital_voice_rade` as available. Build the tools-only decoder from [peterbmarks/radae_decoder](https://github.com/peterbmarks/radae_decoder) with `-DBUILD_GUI=OFF`, then install `build/tools/webrx_rade_decode` somewhere on the receiver's `PATH` and restart OpenWebRX+.
+
 References: [FreeDV RADE](https://freedv.org/radio-autoencoder/) and [RADE C](https://github.com/freedv/rade_c). The runtime package includes BSD and Opus notices.
 
 ## DRM (experimental)
