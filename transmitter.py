@@ -23,7 +23,7 @@ from drm_support import (
     DRM_DEFAULT_QUALITY_PROFILE,
     LocalDRMPlaylistServer,
     drm_quality_profile_settings,
-    ensure_drm_encoder,
+    prepare_drm_encoder,
     write_drm_station_config,
 )
 from nfm_modulator import (
@@ -1617,7 +1617,12 @@ class TxityTransmitter:
                     raise RuntimeError(
                         "Desktop audio loopback is unavailable with DRM. Select a microphone or playlist."
                     )
-                encoder_path = ensure_drm_encoder()
+                encoder_path = prepare_drm_encoder(
+                    on_log=lambda message: self.events.put({
+                        "kind": "tx_log",
+                        "text": str(message)[:500],
+                    })
+                )
                 drm_temp_dir = tempfile.TemporaryDirectory(prefix="txitpy-drm-")
                 drm_temp_path = Path(drm_temp_dir.name)
                 drm_stop_path = drm_temp_path / "stop"
