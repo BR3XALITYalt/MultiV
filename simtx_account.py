@@ -22,6 +22,7 @@ _SECURE_BACKEND_MODULES = (
     "keyring.backends.windows",
     "keyring.backends.macos",
     "keyring.backends.secretservice",
+    "keyring.backends.libsecret",
     "keyring.backends.kwallet",
 )
 
