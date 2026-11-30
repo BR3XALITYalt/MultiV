@@ -954,6 +954,7 @@ class TxityTransmitter:
         selected_txity_enabled = bool(txity_enabled)
         selected_simtx_enabled = bool(simtx_enabled)
         selected_simtx_settings = dict(simtx_settings or {})
+        selected_mode = str(config.get("_txitpyMode") or config.get("mode") or "").upper()
         if selected_simtx_enabled:
             if self.simtx_account is None or not self.simtx_account.connected:
                 raise ValueError("Sign in to SimTX before enabling its output.")
@@ -985,7 +986,6 @@ class TxityTransmitter:
             selected_icecast_destinations
             or selected_icecast_server_settings.get("enabled")
         )
-        selected_mode = str(config.get("_txitpyMode") or config.get("mode") or "").upper()
         if not selected_txity_enabled and not selected_simtx_enabled and not icecast_output_enabled:
             raise ValueError("Enable at least one output destination before starting.")
         if not selected_txity_enabled and not selected_simtx_enabled and (
