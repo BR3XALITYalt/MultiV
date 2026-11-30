@@ -11,12 +11,17 @@ from simtx_api import (
     HELLO_STATUS_ACCEPTED,
     ROLE_TX_AUDIO,
     SESSION_STATE_BOUND,
+    SIMTX_AUDIO_MODULATIONS,
+    SIMTX_MODULATIONS,
     SimTxAccountClient,
     SimTxApiError,
     SimTxCredentials,
     SimTxDeviceAuthorization,
     SimTxGameTicket,
     SimTxServer,
+    SimTxGameConnection,
+    SimTxFrame,
+    SimTxSessionStatusError,
     build_audio_sample_block,
     build_client_hello,
     build_transmitter_start,
@@ -121,6 +126,50 @@ class SimTxProtobufTests(unittest.TestCase):
             station_binding[2][0][1],
             bytes.fromhex("9b2c1e472f0a4c558d1e6a7b8c9d0e1f"),
         )
+
+    def test_simtx_modulation_names_are_exact(self) -> None:
+        self.assertIn("NFM", SIMTX_AUDIO_MODULATIONS)
+        self.assertIn("WFM", SIMTX_AUDIO_MODULATIONS)
+        self.assertNotIn("FM", SIMTX_MODULATIONS)
+        for modulation in SIMTX_AUDIO_MODULATIONS:
+            with self.subTest(modulation=modulation):
+                start = build_transmitter_start(
+                    station_id="3f2504e0-4f89-41d3-9a0c-0305e82c3301",
+                    modulation=modulation,
+                    frequency_hz=14_230_000.0,
+                    power_watts=10.0,
+                )
+                fields = decode_proto_fields(start)
+                self.assertEqual(fields[3][0][1].decode("ascii"), modulation)
+
+    def test_generic_fm_name_is_rejected_locally(self) -> None:
+        with self.assertRaisesRegex(ValueError, "Unsupported SimTX modulation 'FM'"):
+            build_transmitter_start(
+                station_id="3f2504e0-4f89-41d3-9a0c-0305e82c3301",
+                modulation="FM",
+                frequency_hz=14_230_000.0,
+                power_watts=10.0,
+            )
+
+    def test_rejected_session_preserves_numeric_code_and_reason(self) -> None:
+        connection = object.__new__(SimTxGameConnection)
+        connection._tx_started = True
+        connection._tx_accepted = False
+        payload = b"".join((
+            proto_varint(1, 2),
+            proto_bytes(2, "Unknown modulation: FM"),
+            proto_varint(3, 1),
+        ))
+        frame = SimTxFrame(member_number=10, payload=payload)
+
+        from unittest.mock import patch
+        with patch.object(SimTxGameConnection, "read_frame", return_value=frame):
+            with self.assertRaises(SimTxSessionStatusError) as caught:
+                connection.wait_for_transmitter_accept(timeout=0.1)
+
+        self.assertEqual(caught.exception.state, 2)
+        self.assertEqual(caught.exception.code, 1)
+        self.assertEqual(caught.exception.reason, "Unknown modulation: FM")
 
     def test_audio_sample_block_is_little_endian_float32(self) -> None:
         fields = decode_proto_fields(build_audio_sample_block([0.0, 0.5, -1.0]))
