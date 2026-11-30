@@ -971,6 +971,91 @@ def build_app() -> None:
             return
         auth_manager.start_login()
 
+    def update_simtx_controls() -> None:
+        connected = simtx_account.connected
+        authorizing = bool(simtx_login_state["authorizing"])
+        has_code = bool(simtx_device_code_var.get().strip())
+        states = {
+            "login": "disabled" if connected or authorizing else "normal",
+            "disconnect": "normal" if connected else "disabled",
+            "refresh": "normal" if connected else "disabled",
+            "open": "normal" if simtx_login_state["verification_uri"] else "disabled",
+            "copy": "normal" if has_code else "disabled",
+            "cancel": "normal" if authorizing else "disabled",
+        }
+        for name, state in states.items():
+            widget = simtx_widgets.get(name)
+            if widget is None:
+                continue
+            try:
+                if widget.winfo_exists():
+                    widget.configure(state=state)
+            except tk.TclError:
+                pass
+
+    def on_simtx_sign_in() -> None:
+        if simtx_account.connected:
+            return
+        simtx_login_state["authorizing"] = True
+        simtx_auth_status_var.set("Requesting a SimTX device authorization code...")
+        update_simtx_controls()
+        try:
+            simtx_account.start_login()
+        except Exception as exc:
+            simtx_login_state["authorizing"] = False
+            simtx_auth_status_var.set(safe_error_text(str(exc), 800))
+            update_simtx_controls()
+
+    def open_simtx_approval_page() -> None:
+        uri = str(simtx_login_state.get("verification_uri") or "")
+        if not uri:
+            return
+        try:
+            opened = webbrowser.open(uri)
+        except Exception:
+            opened = False
+        if not opened:
+            simtx_auth_status_var.set(
+                "The browser could not be opened automatically. Use the approval link from the device-code prompt."
+            )
+
+    def copy_simtx_device_code() -> None:
+        code = simtx_device_code_var.get().strip()
+        if not code:
+            return
+        try:
+            root.clipboard_clear()
+            root.clipboard_append(code)
+            root.update_idletasks()
+            simtx_auth_status_var.set("SimTX approval code copied.")
+        except tk.TclError:
+            simtx_auth_status_var.set("Could not copy the SimTX approval code.")
+
+    def cancel_simtx_sign_in() -> None:
+        if not simtx_login_state["authorizing"]:
+            return
+        simtx_auth_status_var.set("Cancelling SimTX sign-in...")
+        simtx_account.cancel_login()
+
+    def refresh_simtx_directory() -> None:
+        if not simtx_account.connected:
+            return
+        simtx_auth_status_var.set("Refreshing SimTX servers and stations...")
+        if simtx_account.refresh_directory() is None:
+            simtx_auth_status_var.set("A SimTX directory refresh is already running.")
+
+    def disconnect_simtx() -> None:
+        simtx_login_state["authorizing"] = False
+        simtx_login_state["verification_uri"] = ""
+        simtx_device_code_var.set("")
+        simtx_auth_status_var.set("Removing the saved SimTX sign-in...")
+        update_simtx_controls()
+        try:
+            simtx_account.sign_out()
+        except Exception as exc:
+            simtx_auth_status_var.set(safe_error_text(str(exc), 800))
+            update_simtx_controls()
+
     def disconnect_discord() -> None:
         nonlocal discord_authenticated, current_page
         pending_live_apply = live_reconfigure_state.get("after_id")
