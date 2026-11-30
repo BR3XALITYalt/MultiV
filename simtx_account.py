@@ -444,7 +444,8 @@ class SimTxAccountManager:
             ]
             station_data = [
                 {
-                    "station_id": str(item.get("stationId") or ""),
+                    **item,
+                    "station_id": str(item.get("stationId") or item.get("station_id") or item.get("id") or ""),
                     "name": str(item.get("name") or "Unnamed station"),
                     "callsign": str(item.get("callsign") or ""),
                     "kind": str(item.get("kind") or ""),
