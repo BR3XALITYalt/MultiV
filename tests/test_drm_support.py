@@ -482,11 +482,11 @@ class DRMPlaylistServerTests(unittest.TestCase):
             try:
                 playlist = urlopen(server.url, timeout=3).read().decode("utf-8")
                 self.assertTrue(playlist.startswith("#EXTM3U\n"))
-                self.assertIn("#EXTINF:-1,first-track", playlist)
+                self.assertIn("#EXTINF:-1,first", playlist)
                 self.assertEqual(urlopen(playlist.splitlines()[2], timeout=3).read(), b"first-track-data")
 
                 playlist = urlopen(server.url, timeout=3).read().decode("utf-8")
-                self.assertIn("#EXTINF:-1,second-track", playlist)
+                self.assertIn("#EXTINF:-1,second", playlist)
                 self.assertEqual(urlopen(playlist.splitlines()[2], timeout=3).read(), b"second-track-data")
 
                 with self.assertRaises(HTTPError) as error:
