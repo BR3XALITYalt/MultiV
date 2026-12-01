@@ -91,10 +91,12 @@ def _expected_filename(key: str) -> str:
     }[key]
 
 
-def _expected_versioned_filename(key: str, build_number: int) -> str:
-    """Return the immutable asset name for one rolling build."""
+def _expected_versioned_filename(
+    key: str, build_number: int, run_attempt: int = 1
+) -> str:
+    """Return the immutable asset name for one rolling build attempt."""
     extension = ".exe" if key == "windows-x86_64" else ".AppImage"
-    return f"MultiV-{key}-{int(build_number)}{extension}"
+    return f"MultiV-{key}-{int(build_number)}-a{int(run_attempt)}{extension}"
 
 
 def parse_update_manifest(
@@ -109,6 +111,7 @@ def parse_update_manifest(
         raise RuntimeError("The update manifest is not a rolling release.")
     try:
         build_number = int(manifest["build_number"])
+        run_attempt = int(manifest.get("run_attempt", 1))
         version = str(manifest["version"]).strip()
         commit = str(manifest["commit"]).strip()
         asset = manifest["assets"][key]
@@ -118,7 +121,7 @@ def parse_update_manifest(
     except (KeyError, TypeError, ValueError) as exc:
         raise RuntimeError("The update manifest is missing required fields.") from exc
 
-    if build_number < 1 or not version or not commit:
+    if build_number < 1 or run_attempt < 1 or not version or not commit:
         raise RuntimeError("The update manifest contains invalid build metadata.")
     if build_number <= int(current_build):
         return None
@@ -142,7 +145,9 @@ def parse_update_manifest(
         immutable_filename = str(asset["immutable_filename"])
         immutable_url = str(asset["immutable_url"])
         immutable_digest = str(asset["immutable_sha256"]).casefold()
-        expected_immutable_filename = _expected_versioned_filename(key, build_number)
+        expected_immutable_filename = _expected_versioned_filename(
+            key, build_number, run_attempt
+        )
         expected_immutable_url = (
             f"https://github.com/{GITHUB_REPOSITORY}/releases/download/"
             f"{ROLLING_TAG}/{expected_immutable_filename}"
