@@ -197,7 +197,7 @@ class DRMConfigurationTests(unittest.TestCase):
     def test_drm_playlist_formats_are_explicit(self):
         self.assertEqual(DRM_PLAYLIST_EXTENSIONS, {".ogg", ".mp3", ".flac"})
 
-    def test_writes_one_mono_xhe_aac_service_in_4_5khz_channel(self):
+    def test_writes_fixed_jmusic_station_profile_and_dynamic_playlist_input(self):
         with tempfile.TemporaryDirectory() as folder:
             path = write_drm_station_config(
                 Path(folder) / "station.toml",
@@ -206,22 +206,30 @@ class DRMConfigurationTests(unittest.TestCase):
             )
             config = tomllib.loads(path.read_text(encoding="utf-8"))
 
-        self.assertEqual(config["channel"]["mode"], "B")
-        self.assertEqual(config["channel"]["occupancy"], 0)
-        self.assertEqual(config["channel"]["msc_mode"], "16-QAM")
+        self.assertEqual(config["channel"]["mode"], "A")
+        self.assertEqual(config["channel"]["occupancy"], 3)
+        self.assertEqual(config["channel"]["msc_mode"], "64-QAM")
         self.assertEqual(config["channel"]["sdc_mode"], "16-QAM")
         self.assertEqual(config["channel"]["interleaving"], "long")
-        self.assertEqual(config["channel"]["protection_b"], 1)
+        self.assertEqual(config["channel"]["protection_b"], 2)
+        self.assertEqual(config["channel"]["protection_a"], 0)
         self.assertEqual(config["output"]["sample_format"], "float32")
         self.assertEqual(config["output"]["format"], "real")
-        self.assertEqual(config["output"]["if_hz"], 1_500.0)
+        self.assertEqual(config["output"]["if_hz"], 4_900.0)
+        self.assertEqual(config["output"]["level_dbfs"], -15.0)
+        self.assertTrue(config["output"]["band_limit"])
         self.assertEqual(len(config["service"]), 1)
         service = config["service"][0]
+        self.assertEqual(service["label"], "JMusic Audio")
+        self.assertEqual(service["id"], 0x00704A)
         self.assertEqual(service["language"], "English")
-        self.assertEqual(service["programme_type"], "No programme type")
+        self.assertEqual(service["programme_type"], "Pop Music")
+        self.assertEqual(service["iso_language"], "eng")
+        self.assertEqual(service["iso_country"], "vn")
+        self.assertEqual(service["text"], ["JMusic - Playing Top Hits Around The World!"])
         self.assertEqual(service["audio"]["codec"], "xhe-aac")
-        self.assertNotIn("core_rate", service["audio"])
-        self.assertFalse(service["audio"]["stereo"])
+        self.assertTrue(service["audio"]["stereo"])
+        self.assertEqual(service["audio"]["input"]["level_dbfs"], -12.0)
         self.assertEqual(
             service["audio"]["input"]["url"],
             "http://127.0.0.1:12345/playlist.m3u",
@@ -291,7 +299,7 @@ class DRMConfigurationTests(unittest.TestCase):
         self.assertEqual(service["iso_language"], "eng")
         self.assertEqual(service["iso_country"], "us")
 
-    def test_drm_metadata_defaults_do_not_claim_pop_music(self):
+    def test_jmusic_station_metadata_defaults(self):
         with tempfile.TemporaryDirectory() as folder:
             path = write_drm_station_config(
                 Path(folder) / "station.toml",
@@ -300,12 +308,12 @@ class DRMConfigurationTests(unittest.TestCase):
             )
             service = tomllib.loads(path.read_text(encoding="utf-8"))["service"][0]
 
-        self.assertEqual(service["label"], "Example Radio")
-        self.assertEqual(service["id"], 0xB30001)
+        self.assertEqual(service["label"], "JMusic Audio")
+        self.assertEqual(service["id"], 0x00704A)
         self.assertEqual(service["language"], "English")
-        self.assertEqual(service["programme_type"], "No programme type")
-        self.assertNotIn("iso_language", service)
-        self.assertNotIn("iso_country", service)
+        self.assertEqual(service["programme_type"], "Pop Music")
+        self.assertEqual(service["iso_language"], "eng")
+        self.assertEqual(service["iso_country"], "vn")
 
     def test_rejects_invalid_drm_metadata(self):
         invalid_values = (
