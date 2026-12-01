@@ -42,7 +42,11 @@ from drm_support import (
 )
 from nfm_modulator import NFM_PROFILES, NFM_DEFAULT_PROFILE
 from simtx_account import SimTxAccountManager
-from transmission_cycle import auto_cycle_delay_ms
+from transmission_cycle import (
+    AUTO_CYCLE_MINUTES_DEFAULT,
+    AUTO_CYCLE_MINUTES_MAX,
+    auto_cycle_delay_ms,
+)
 from simtx_api import (
     SIMTX_AUDIO_MODULATIONS,
     SIMTX_DRM_BANDWIDTH_HZ,
@@ -334,7 +338,9 @@ def build_app() -> None:
     tx_playlist_shuffle_var = tk.BooleanVar(root, saved_bool("playlist_shuffle", False))
     tx_playlist_loop_var = tk.BooleanVar(root, saved_bool("playlist_loop", False))
     tx_auto_cycle_enabled_var = tk.BooleanVar(root, saved_bool("auto_cycle_enabled", False))
-    tx_auto_cycle_minutes_var = tk.StringVar(root, saved_text("auto_cycle_minutes", "10"))
+    tx_auto_cycle_minutes_var = tk.StringVar(
+        root, saved_text("auto_cycle_minutes", str(AUTO_CYCLE_MINUTES_DEFAULT))
+    )
     tx_auto_cycle_status_var = tk.StringVar(root, "Automatic restart is disabled.")
     tx_playlist_status_var = tk.StringVar(
         root,
@@ -1134,8 +1140,6 @@ def build_app() -> None:
             except tk.TclError:
                 pass
         live_reconfigure_state["after_id"] = None
-        cancel_auto_cycle_timer()
-        auto_cycle_state["transmitting"] = False
         live_reconfigure_state["request"] = None
         live_reconfigure_state["active_request"] = None
         live_reconfigure_state["stopping"] = False
@@ -2144,6 +2148,7 @@ def build_app() -> None:
             or not auto_cycle_state["transmitting"]
             or not transmitter.is_busy
             or live_reconfigure_state["stopping"]
+            or live_reconfigure_state.get("after_id") is not None
         ):
             return
 
@@ -4014,7 +4019,7 @@ def build_app() -> None:
         auto_cycle_minutes_spinbox = ttk.Spinbox(
             auto_cycle_interval_row,
             from_=1,
-            to=1_440,
+            to=AUTO_CYCLE_MINUTES_MAX,
             increment=1,
             width=8,
             textvariable=tx_auto_cycle_minutes_var,
