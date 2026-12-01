@@ -45,18 +45,19 @@ Read [DESIGN.md](DESIGN.md) before changing an interface. Read [PRODUCT.md](PROD
 
 ## SimTX implementation
 
-`simtx_api.py` contains an initial implementation based on the documented SimTX account API and game protocol v25. It includes:
+`simtx_api.py` implements the documented SimTX account API and the protocol-v25 pieces used by MultiV. It includes:
 
 - Device-code authorization and access/refresh credential handling.
 - Discovery of online servers and persistent stations.
 - Single-use game-ticket requests bound to a station.
 - TLS connection setup and the v25 protocol preface.
 - Protobuf frame encoding and decoding.
-- Initial audio-transmitter messages.
+- Transmitter start and Float32 sample frames.
+- TxTelemetry decoding and client Ping/Pong heartbeat framing.
 
 The Accounts page calls `simtx_account.py` for device authorization, token refresh, and directory discovery. It requests only the `game.transmit` scope. The access credential remains in memory; the rotating refresh credential is stored through Python `keyring` in the platform credential manager (Windows Credential Manager, macOS Keychain, or a Linux Secret Service/KWallet backend). Plaintext keyring backends are rejected.
 
-The transmitter can now fan out the shared 48 kHz PCM stream to SimTX independently of TXITY and Icecast. The SimTX worker requests a fresh single-use game ticket, opens a protocol-v25 TLS session, sends the station-bound transmitter settings, waits for admission, and streams Float32 audio frames. It reconnects after transport failures without stopping other outputs. CW, DRM, and RADE are not supported by this SimTX audio path. Live-server interoperability, telemetry/heartbeat handling, and long-duration stability still require validation.
+The transmitter fans out the shared 48 kHz PCM stream to SimTX independently of TXITY and Icecast. The SimTX worker requests a fresh single-use game ticket, opens a protocol-v25 TLS session, sends the station-bound transmitter settings, waits for admission, and streams paced Float32 audio frames. A dedicated reader consumes TxTelemetry and session-state frames while the sender is active. The worker sends a Ping every 10 seconds, tracks Pong responses, and reconnects after transport or heartbeat failures without stopping other outputs. The Transmit page shows frequency, forward power, VSWR, buffer level, and PA temperature. CW, DRM, and RADE are not supported by this SimTX audio path. Live-server interoperability and long-duration stability still require validation.
 
 The account client keeps credentials in memory. Any caller that persists refresh credentials must use an operating-system credential store. Do not write refresh credentials to settings files or logs.
 
