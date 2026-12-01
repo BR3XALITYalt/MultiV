@@ -125,7 +125,7 @@ class SimTxOutputWorker:
 
         while not reader_stop.is_set() and not self.stop_event.is_set():
             try:
-                frame = connection.read_frame()
+                frame = connection.read_frame(timeout=0.5)
             except (socket.timeout, TimeoutError):
                 continue
             except Exception as exc:
