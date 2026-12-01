@@ -18,6 +18,7 @@ from simtx_api import (
     SimTxCredentials,
     SimTxDeviceAuthorization,
     SimTxGameTicket,
+    SimTxProtocolError,
     SimTxServer,
     build_audio_sample_block,
     build_ping_payload,
@@ -157,7 +158,7 @@ class SimTxProtobufTests(unittest.TestCase):
         self.assertTrue(telemetry["pa_thermal_fault_active"])
 
     def test_telemetry_decoder_rejects_a_mismatched_field_wire_type(self) -> None:
-        with self.assertRaisesRegex(Exception, "wire type"):
+        with self.assertRaisesRegex(SimTxProtocolError, "wire type"):
             decode_simtx_telemetry(proto_varint(3, 1))
 
     def test_transmitter_start_builds_station_binding(self) -> None:
