@@ -91,6 +91,12 @@ def _expected_filename(key: str) -> str:
     }[key]
 
 
+def _expected_versioned_filename(key: str, build_number: int) -> str:
+    """Return the immutable asset name for one rolling build."""
+    extension = ".exe" if key == "windows-x86_64" else ".AppImage"
+    return f"MultiV-{key}-{int(build_number)}{extension}"
+
+
 def parse_update_manifest(
     manifest: dict[str, Any],
     *,
@@ -126,6 +132,30 @@ def parse_update_manifest(
         raise RuntimeError("The update manifest contains an unexpected download URL.")
     if not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise RuntimeError("The update manifest contains an invalid SHA-256 checksum.")
+
+    # Keep the stable fields for older installed clients. New clients prefer
+    # build-numbered assets, whose URLs are never reused for different content.
+    immutable_fields = ("immutable_filename", "immutable_url", "immutable_sha256")
+    if any(field in asset for field in immutable_fields):
+        if not all(field in asset for field in immutable_fields):
+            raise RuntimeError("The update manifest has incomplete immutable package metadata.")
+        immutable_filename = str(asset["immutable_filename"])
+        immutable_url = str(asset["immutable_url"])
+        immutable_digest = str(asset["immutable_sha256"]).casefold()
+        expected_immutable_filename = _expected_versioned_filename(key, build_number)
+        expected_immutable_url = (
+            f"https://github.com/{GITHUB_REPOSITORY}/releases/download/"
+            f"{ROLLING_TAG}/{expected_immutable_filename}"
+        )
+        if immutable_filename != expected_immutable_filename:
+            raise RuntimeError("The update manifest names an unexpected immutable package.")
+        if immutable_url != expected_immutable_url:
+            raise RuntimeError("The update manifest contains an unexpected immutable download URL.")
+        if not re.fullmatch(r"[0-9a-f]{64}", immutable_digest):
+            raise RuntimeError("The update manifest contains an invalid immutable SHA-256 checksum.")
+        filename = immutable_filename
+        download_url = immutable_url
+        digest = immutable_digest
 
     return UpdateInfo(
         version=version,
