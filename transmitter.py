@@ -1696,18 +1696,20 @@ class TxityTransmitter:
                 drm_temp_dir = tempfile.TemporaryDirectory(prefix="txitpy-drm-")
                 drm_temp_path = Path(drm_temp_dir.name)
                 drm_stop_path = drm_temp_path / "stop"
+                # This station profile is fixed. The selected audio input, output
+                # provider, frequency, and RF power remain controlled by MultiV.
                 drm_metadata = {
-                    "service_label": config.get("_txitpyDrmServiceLabel") or None,
-                    "service_id": config.get("_txitpyDrmServiceId", "0xB30001"),
-                    "language": config.get("_txitpyDrmLanguage", "English"),
-                    "programme_type": config.get("_txitpyDrmProgrammeType", "No programme type"),
-                    "iso_language": config.get("_txitpyDrmIsoLanguage", ""),
-                    "iso_country": config.get("_txitpyDrmIsoCountry", ""),
-                    "audio_codec": config.get("_txitpyDrmAudioCodec", "xHE-AAC"),
-                    "msc_mode": config.get("_txitpyDrmMscMode", "16-QAM"),
-                    "interleaving": config.get("_txitpyDrmInterleaving", "long"),
-                    "occupancy": int(config.get("_txitpyDrmOccupancy", 0)),
-                    "stereo": bool(config.get("_txitpyDrmStereo", False)),
+                    "service_label": "JMusic Audio",
+                    "service_id": "0x00704A",
+                    "language": "English",
+                    "programme_type": "Pop Music",
+                    "iso_language": "eng",
+                    "iso_country": "vn",
+                    "audio_codec": "xHE-AAC",
+                    "msc_mode": "64-QAM",
+                    "interleaving": "long",
+                    "occupancy": 3,
+                    "stereo": True,
                 }
 
                 if audio_source == "playlist":
