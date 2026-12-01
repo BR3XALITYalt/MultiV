@@ -20,9 +20,11 @@ from simtx_api import (
     SimTxGameTicket,
     SimTxServer,
     build_audio_sample_block,
+    build_ping_payload,
     build_client_hello,
     build_transmitter_start,
     decode_proto_fields,
+    decode_simtx_telemetry,
     decode_varint,
     encode_delimited_frame,
     encode_varint,
@@ -99,6 +101,64 @@ class SimTxProtobufTests(unittest.TestCase):
         self.assertEqual(fields[3][0][1], b"stx_gt1_test")
         self.assertEqual(fields[4][0][1], b"MultiV")
         self.assertEqual(fields[7][0][1], 1)
+
+    def test_ping_payload_encodes_nonce_and_client_timestamp(self) -> None:
+        payload = build_ping_payload(99, 1_793_000_000_000)
+        fields = decode_proto_fields(payload)
+
+        self.assertEqual(fields[1][0][1], 99)
+        self.assertEqual(fields[2][0][1], 1_793_000_000_000)
+
+    def test_game_connection_send_ping_writes_a_ping_frame(self) -> None:
+        from simtx_api import SimTxGameConnection
+
+        left, right = socket.socketpair()
+        connection = SimTxGameConnection(
+            left,
+            SimTxServer("argon", "Argon", "localhost", 5556),
+        )
+        try:
+            client_time_ms = connection.send_ping(123)
+            member, payload = read_delimited_frame(right)
+            fields = decode_proto_fields(payload)
+
+            self.assertEqual(member, 2)
+            self.assertEqual(fields[1][0][1], 123)
+            self.assertEqual(fields[2][0][1], client_time_ms)
+        finally:
+            connection.close()
+            right.close()
+
+    def test_decodes_transmitter_telemetry_fields(self) -> None:
+        payload = b"".join((
+            proto_varint(1, 42),
+            proto_varint(2, 1_793_000_000_250),
+            proto_fixed64(3, 7_074_000.0),
+            proto_fixed32(4, 100.0),
+            proto_fixed32(5, 98.0),
+            proto_fixed32(6, 96.5),
+            proto_fixed32(7, 1.5),
+            proto_fixed32(8, 1.3),
+            proto_fixed32(13, 0.25),
+            proto_fixed32(14, 45.0),
+            proto_varint(19, 1),
+        ))
+
+        telemetry = decode_simtx_telemetry(payload)
+
+        self.assertEqual(telemetry["sequence"], 42)
+        self.assertEqual(telemetry["server_time_ms"], 1_793_000_000_250)
+        self.assertEqual(telemetry["actual_frequency_hz"], 7_074_000.0)
+        self.assertEqual(telemetry["forward_power_watts"], 98.0)
+        self.assertEqual(telemetry["delivered_power_watts"], 96.5)
+        self.assertAlmostEqual(telemetry["vswr"], 1.3, places=5)
+        self.assertEqual(telemetry["buffer_seconds"], 0.25)
+        self.assertEqual(telemetry["finals_temperature_c"], 45.0)
+        self.assertTrue(telemetry["pa_thermal_fault_active"])
+
+    def test_telemetry_decoder_rejects_a_mismatched_field_wire_type(self) -> None:
+        with self.assertRaisesRegex(Exception, "wire type"):
+            decode_simtx_telemetry(proto_varint(3, 1))
 
     def test_transmitter_start_builds_station_binding(self) -> None:
         start = build_transmitter_start(
