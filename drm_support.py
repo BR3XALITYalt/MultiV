@@ -833,7 +833,9 @@ def write_drm_station_config(
     station_name: str,
     input_device_name: str | None = None,
     playlist_url: str | None = None,
-    service_label: str | None = "JMusic Audio",
+    service_label: str | None = "Name Here",
+    description_mode: str = "Fixed Text",
+    description_text: str = "Description Here",
     service_id: str = "0x00704A",
     language: str = "English",
     programme_type: str = "Pop Music",
@@ -850,9 +852,14 @@ def write_drm_station_config(
     if input_count != 1:
         raise ValueError("Choose exactly one DRM audio input: microphone or playlist.")
 
-    raw_label = service_label if service_label is not None and str(service_label).strip() else station_name
-    label = "".join(character for character in str(raw_label or "MultiV") if character.isprintable())
-    label = label.strip()[:16] or "MultiV"
+    raw_label = service_label if service_label is not None and str(service_label).strip() else "Name Here"
+    label = "".join(character for character in str(raw_label) if character.isprintable())
+    label = label.strip()[:16] or "Name Here"
+
+    selected_description_mode = str(description_mode or "Fixed Text").strip()
+    if selected_description_mode not in {"Fixed Text", "Song File Name"}:
+        raise ValueError("DRM description source must be Fixed Text or Song File Name.")
+    selected_description = str(description_text or "Description Here").strip()[:128] or "Description Here"
 
     service_id_text = str(service_id or "").strip()
     if service_id_text.lower().startswith("0x"):
@@ -921,7 +928,11 @@ def write_drm_station_config(
         f"id = 0x{service_id_value:06X}",
         f"language = {_toml_string(selected_language)}",
         f"programme_type = {_toml_string(selected_programme_type)}",
-        'text = ["JMusic - Playing Top Hits Around The World!"]',
+        (
+            f"text = [{_toml_string(selected_description)}]"
+            if selected_description_mode == "Fixed Text"
+            else "text = []"
+        ),
     ]
     if selected_iso_language:
         lines.append(f"iso_language = {_toml_string(selected_iso_language)}")
@@ -943,7 +954,10 @@ def write_drm_station_config(
         "level_dbfs = -12.0",
     ])
     if playlist_url:
-        lines.extend((f"url = {_toml_string(playlist_url)}", "stream_titles = false"))
+        lines.extend((
+            f"url = {_toml_string(playlist_url)}",
+            f"stream_titles = {'true' if selected_description_mode == 'Song File Name' else 'false'}",
+        ))
     else:
         lines.append(f"device = {_toml_string(input_device_name or 'default')}")
 
@@ -1020,7 +1034,8 @@ class LocalDRMPlaylistServer:
 
                 token, path = track
                 url = f"http://127.0.0.1:{owner.port}/track/{token}/{quote(path.name)}"
-                body = ("#EXTM3U\n" + url + "\n").encode("utf-8")
+                title = path.stem.replace("\\r", " ").replace("\\n", " ").strip()
+                body = (f"#EXTM3U\n#EXTINF:-1,{title}\n" + url + "\n").encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "audio/x-mpegurl; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
