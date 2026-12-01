@@ -34,8 +34,7 @@ DRM_QUALITY_PROFILES = (
     "Maximum quality (9 kHz, 64-QAM stereo)",
 )
 DRM_DEFAULT_QUALITY_PROFILE = DRM_QUALITY_PROFILES[0]
-# Real-IF placements keep each supported profile inside TXITY's 10 kHz transport band.
-DRM_OUTPUT_IF_HZ = {0: 1_500.0, 2: 5_000.0, 3: 4_900.0}
+DRM_SUPPORTED_OCCUPANCIES = frozenset({0, 2, 3})
 _DRM_QUALITY_PROFILE_SETTINGS = {
     DRM_QUALITY_PROFILES[0]: {"occupancy": 0, "msc_mode": "16-QAM", "stereo": False},
     DRM_QUALITY_PROFILES[1]: {"occupancy": 2, "msc_mode": "16-QAM", "stereo": False},
@@ -847,7 +846,7 @@ def write_drm_station_config(
     occupancy: int = 3,
     stereo: bool = True,
 ) -> Path:
-    """Write a one-service DRM30 station configuration with a layout-aware output IF."""
+    """Write a one-service DRM30 station configuration and let DecDRM place its output IF."""
     input_count = sum((bool(input_device_name), bool(playlist_url)))
     if input_count != 1:
         raise ValueError("Choose exactly one DRM audio input: microphone or playlist.")
@@ -900,9 +899,8 @@ def write_drm_station_config(
     selected_msc_mode = str(msc_mode or "").strip().upper()
     if selected_msc_mode not in DRM_MSC_MODES:
         raise ValueError("DRM MSC modulation must be 16-QAM or 64-QAM.")
-    if isinstance(occupancy, bool) or not isinstance(occupancy, int) or occupancy not in DRM_OUTPUT_IF_HZ:
+    if isinstance(occupancy, bool) or not isinstance(occupancy, int) or occupancy not in DRM_SUPPORTED_OCCUPANCIES:
         raise ValueError("TXITY DRM supports the 4.5 kHz, 9 kHz, and 10 kHz channel profiles.")
-    output_if_hz = DRM_OUTPUT_IF_HZ[occupancy]
     if not isinstance(stereo, bool):
         raise ValueError("DRM stereo must be a boolean value.")
 
@@ -919,7 +917,6 @@ def write_drm_station_config(
         "[output]",
         'sample_format = "float32"',
         'format = "real"',
-        f"if_hz = {output_if_hz:.1f}",
         "level_dbfs = -15.0",
         "band_limit = true",
         "",
