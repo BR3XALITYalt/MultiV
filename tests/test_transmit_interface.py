@@ -103,6 +103,15 @@ class TransmitInterfaceRegressionTests(unittest.TestCase):
         self.assertNotIn("lock_drm_preset_controls(drm_metadata_fields)", self.source)
         self.assertIn("lock_drm_preset_controls(drm_audio_fields)", self.source)
 
+    def test_auto_cycle_ui_callback_is_defined_before_registration(self):
+        definition = self.source.index("def update_auto_cycle_controls()")
+        registration = self.source.index("command=update_auto_cycle_controls")
+        self.assertLess(definition, registration)
+        self.assertLess(
+            registration,
+            self.source.index("auto_cycle_minutes_spinbox = ttk.Spinbox"),
+        )
+
     def test_auto_cycle_restarts_all_outputs_through_the_normal_stop_start_path(self):
         self.assertIn("tx_auto_cycle_enabled_var", self.source)
         self.assertIn("tx_auto_cycle_minutes_var", self.source)
