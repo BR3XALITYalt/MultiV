@@ -35,7 +35,7 @@ DRM_QUALITY_PROFILES = (
 )
 DRM_DEFAULT_QUALITY_PROFILE = DRM_QUALITY_PROFILES[0]
 # Real-IF placements keep each supported profile inside TXITY's 10 kHz transport band.
-DRM_OUTPUT_IF_HZ = {0: 1_500.0, 2: 5_000.0}
+DRM_OUTPUT_IF_HZ = {0: 1_500.0, 2: 5_000.0, 3: 4_900.0}
 _DRM_QUALITY_PROFILE_SETTINGS = {
     DRM_QUALITY_PROFILES[0]: {"occupancy": 0, "msc_mode": "16-QAM", "stereo": False},
     DRM_QUALITY_PROFILES[1]: {"occupancy": 2, "msc_mode": "16-QAM", "stereo": False},
@@ -833,17 +833,17 @@ def write_drm_station_config(
     station_name: str,
     input_device_name: str | None = None,
     playlist_url: str | None = None,
-    service_label: str | None = None,
-    service_id: str = "0xB30001",
+    service_label: str | None = "JMusic Audio",
+    service_id: str = "0x00704A",
     language: str = "English",
-    programme_type: str = "No programme type",
-    iso_language: str = "",
-    iso_country: str = "",
+    programme_type: str = "Pop Music",
+    iso_language: str = "eng",
+    iso_country: str = "vn",
     audio_codec: str = "xHE-AAC",
-    msc_mode: str = "16-QAM",
+    msc_mode: str = "64-QAM",
     interleaving: str = "long",
-    occupancy: int = 0,
-    stereo: bool = False,
+    occupancy: int = 3,
+    stereo: bool = True,
 ) -> Path:
     """Write a one-service DRM30 station configuration with a layout-aware output IF."""
     input_count = sum((bool(input_device_name), bool(playlist_url)))
@@ -901,12 +901,12 @@ def write_drm_station_config(
 
     lines = [
         "[channel]",
-        'mode = "B"',
+        'mode = "A"',
         f"occupancy = {occupancy}",
         f'msc_mode = "{selected_msc_mode}"',
         'sdc_mode = "16-QAM"',
         f'interleaving = "{selected_interleaving}"',
-        "protection_b = 1",
+        "protection_b = 2",
         "protection_a = 0",
         "",
         "[output]",
@@ -921,6 +921,7 @@ def write_drm_station_config(
         f"id = 0x{service_id_value:06X}",
         f"language = {_toml_string(selected_language)}",
         f"programme_type = {_toml_string(selected_programme_type)}",
+        'text = ["JMusic - Playing Top Hits Around The World!"]',
     ]
     if selected_iso_language:
         lines.append(f"iso_language = {_toml_string(selected_iso_language)}")
@@ -939,6 +940,7 @@ def write_drm_station_config(
         "share = 1.0",
         "",
         "[service.audio.input]",
+        "level_dbfs = -12.0",
     ])
     if playlist_url:
         lines.extend((f"url = {_toml_string(playlist_url)}", "stream_titles = false"))
