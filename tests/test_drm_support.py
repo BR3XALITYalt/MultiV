@@ -28,6 +28,7 @@ from drm_support import (
     _clear_stale_opus_cmake_builds,
     _rustup_linux_target,
     LocalDRMPlaylistServer,
+    ICY_METADATA_INTERVAL,
     _patch_decdrm_output_validation,
     _run_command,
     write_drm_station_config,
@@ -221,7 +222,7 @@ class DRMConfigurationTests(unittest.TestCase):
         self.assertEqual(len(config["service"]), 1)
         service = config["service"][0]
         self.assertEqual(service["label"], "Name Here")
-        self.assertEqual(service["text"], ["Description Here"])
+        self.assertEqual(service["audio"]["text"], ["Description Here"])
         self.assertEqual(service["id"], 0x00704A)
         self.assertEqual(service["language"], "English")
         self.assertEqual(service["programme_type"], "Pop Music")
@@ -248,7 +249,7 @@ class DRMConfigurationTests(unittest.TestCase):
             service = tomllib.loads(path.read_text(encoding="utf-8"))["service"][0]
 
         self.assertEqual(service["label"], "Name Here")
-        self.assertEqual(service["text"], [])
+        self.assertEqual(service["audio"]["text"], [])
         self.assertTrue(service["audio"]["input"]["stream_titles"])
 
     def test_drm_quality_profiles_select_occupancy_modulation_and_stereo(self):
@@ -347,6 +348,7 @@ class DRMConfigurationTests(unittest.TestCase):
         self.assertEqual(service["programme_type"], "Pop Music")
         self.assertEqual(service["iso_language"], "eng")
         self.assertEqual(service["iso_country"], "vn")
+        self.assertEqual(service["audio"]["text"], ["Description Here"])
 
     def test_rejects_invalid_drm_metadata(self):
         invalid_values = (
@@ -495,6 +497,36 @@ class DRMPlaylistServerTests(unittest.TestCase):
                 self.assertTrue(server.finished.is_set())
                 self.assertEqual([entry[1] for entry in played], [1, 2])
                 self.assertEqual([entry[2] for entry in played], [2, 2])
+            finally:
+                server.close()
+
+    def test_serves_song_filename_as_icy_stream_title(self):
+        with tempfile.TemporaryDirectory() as folder:
+            track = Path(folder) / "Example Song Name.flac"
+            audio = b"audio-data-" * 600
+            track.write_bytes(audio)
+            server = LocalDRMPlaylistServer([str(track)])
+            try:
+                playlist = urlopen(server.url, timeout=3).read().decode("utf-8")
+                track_url = playlist.splitlines()[2]
+                request = Request(track_url, headers={"Icy-MetaData": "1"})
+                with urlopen(request, timeout=3) as response:
+                    self.assertEqual(
+                        response.headers.get("icy-metaint"),
+                        str(ICY_METADATA_INTERVAL),
+                    )
+                    body = response.read()
+
+                self.assertEqual(body[:ICY_METADATA_INTERVAL], audio[:ICY_METADATA_INTERVAL])
+                metadata_length = body[ICY_METADATA_INTERVAL]
+                metadata_start = ICY_METADATA_INTERVAL + 1
+                metadata_end = metadata_start + metadata_length * 16
+                metadata = body[metadata_start:metadata_end]
+                self.assertIn(b"StreamTitle='Example Song Name';", metadata)
+                self.assertEqual(
+                    body[:ICY_METADATA_INTERVAL] + body[metadata_end:],
+                    audio,
+                )
             finally:
                 server.close()
 
