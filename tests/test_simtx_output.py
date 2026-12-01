@@ -6,6 +6,7 @@ import time
 import unittest
 from types import SimpleNamespace
 
+from simtx_api import SimTxSessionStatusError
 from simtx_output import SimTxOutputWorker
 
 
@@ -92,6 +93,38 @@ class SimTxOutputWorkerTests(unittest.TestCase):
         while not events.empty():
             kinds.append(events.get_nowait()["kind"])
         self.assertIn("tx_simtx_state", kinds)
+
+    def test_rejected_session_stops_retrying_and_reports_code(self) -> None:
+        class RejectingConnection(FakeConnection):
+            def wait_for_transmitter_accept(self, *, timeout: float) -> None:
+                raise SimTxSessionStatusError(2, 1, "Unknown modulation: FM")
+
+        account = FakeAccount()
+        events: queue.Queue[dict] = queue.Queue()
+        connection = RejectingConnection()
+        worker = SimTxOutputWorker(
+            account,
+            {
+                "server_id": "argon",
+                "station_id": "station-uuid",
+                "modulation": "FM",
+                "frequency_hz": 14_230_000.0,
+            },
+            queue.Queue(),
+            events,
+            threading.Event(),
+            connection_factory=lambda server, ticket: connection,
+        )
+        worker._run()
+
+        self.assertEqual(len(account.ticket_requests), 1)
+        self.assertTrue(connection.closed)
+        emitted = []
+        while not events.empty():
+            emitted.append(events.get_nowait())
+        self.assertEqual(emitted[-1]["state"], "rejected")
+        self.assertIn("state 2, code 1", emitted[-1]["text"])
+        self.assertIn("Unknown modulation: FM", emitted[-1]["text"])
 
     def test_missing_selected_server_is_reported(self) -> None:
         account = FakeAccount()
