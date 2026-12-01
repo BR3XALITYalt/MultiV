@@ -1,9 +1,8 @@
 """SimTX account API and protocol-v25 transport primitives for MultiV.
 
-This module is an integration foundation. It handles account-service requests,
-device authorization, game tickets, TLS handshakes and the small set of
-protobuf messages needed to begin an audio-transmitter session. It does not
-own audio capture, pacing or the application UI.
+This module handles account-service requests, device authorization, game
+tickets, TLS handshakes, transmitter framing, telemetry decoding and ping
+messages. The SimTX output worker owns live sample pacing and session reads.
 """
 from __future__ import annotations
 
@@ -833,11 +832,10 @@ class SimTxFrame:
 
 
 class SimTxGameConnection:
-    """TLS connection wrapper for a single SimTX game-protocol session.
+    """TLS connection wrapper for one SimTX game-protocol session.
 
-    A connection is one session. A future MultiV transmitter worker should
-    own this object, pace SampleBlock writes at the negotiated sample rate,
-    and keep reading telemetry for the lifetime of the connection.
+    The output worker sends paced SampleBlock messages while a dedicated reader
+    consumes telemetry, session updates and Pong frames for the session lifetime.
     """
 
     def __init__(self, sock: ssl.SSLSocket, server: SimTxServer) -> None:
