@@ -216,7 +216,7 @@ class DRMConfigurationTests(unittest.TestCase):
         self.assertEqual(config["channel"]["protection_a"], 0)
         self.assertEqual(config["output"]["sample_format"], "float32")
         self.assertEqual(config["output"]["format"], "real")
-        self.assertNotIn("if_hz", config["output"])
+        self.assertEqual(config["output"]["if_hz"], 4_900.0)
         self.assertEqual(config["output"]["level_dbfs"], -15.0)
         self.assertTrue(config["output"]["band_limit"])
         self.assertEqual(len(config["service"]), 1)
@@ -276,11 +276,11 @@ class DRMConfigurationTests(unittest.TestCase):
             config = tomllib.loads(path.read_text(encoding="utf-8"))
 
         self.assertEqual(config["channel"]["occupancy"], 3)
-        self.assertNotIn("if_hz", config["output"])
+        self.assertEqual(config["output"]["if_hz"], 4_900.0)
         self.assertEqual(config["channel"]["msc_mode"], "64-QAM")
         self.assertTrue(config["service"][0]["audio"]["stereo"])
 
-    def test_writes_4_5khz_drm_channel_without_forcing_an_if(self):
+    def test_writes_4_5khz_drm_channel_with_a_valid_if(self):
         with tempfile.TemporaryDirectory() as folder:
             path = write_drm_station_config(
                 Path(folder) / "station.toml",
@@ -293,7 +293,7 @@ class DRMConfigurationTests(unittest.TestCase):
             config = tomllib.loads(path.read_text(encoding="utf-8"))
 
         self.assertEqual(config["channel"]["occupancy"], 0)
-        self.assertNotIn("if_hz", config["output"])
+        self.assertEqual(config["output"]["if_hz"], 1_500.0)
 
     def test_writes_9khz_64qam_stereo_drm_channel(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -308,7 +308,7 @@ class DRMConfigurationTests(unittest.TestCase):
             config = tomllib.loads(path.read_text(encoding="utf-8"))
 
         self.assertEqual(config["channel"]["occupancy"], 2)
-        self.assertNotIn("if_hz", config["output"])
+        self.assertEqual(config["output"]["if_hz"], 5_000.0)
         self.assertEqual(config["channel"]["msc_mode"], "64-QAM")
         self.assertTrue(config["service"][0]["audio"]["stereo"])
 
