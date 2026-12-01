@@ -436,6 +436,7 @@ def build_app() -> None:
     simtx_duty_cycle_var = tk.StringVar(root, saved_text("simtx_duty_cycle", "1.0"))
     simtx_rig_id_var = tk.StringVar(root, saved_text("simtx_rig_id", ""))
     simtx_output_status_var = tk.StringVar(root, "Not connected")
+    simtx_telemetry_status_var = tk.StringVar(root, "")
     simtx_directory_servers: list[dict[str, Any]] = []
     simtx_directory_stations: list[dict[str, Any]] = []
     simtx_server_ids: dict[str, str] = {}
@@ -2756,6 +2757,13 @@ def build_app() -> None:
         )
         simtx_modulation_picker.pack(anchor="w")
         make_label(simtx_output_body, variable=simtx_output_status_var, font=("Segoe UI", 9)).pack(anchor="w", pady=(8, 0))
+        make_label(
+            simtx_output_body,
+            variable=simtx_telemetry_status_var,
+            font=("Segoe UI", 9),
+            color=palette["mutedForeground"],
+            wraplength=860,
+        ).pack(anchor="w", pady=(4, 0))
 
         def selected_simtx_station() -> dict[str, Any] | None:
             station_id = simtx_station_ids.get(simtx_station_choice_var.get(), "")
@@ -6183,6 +6191,7 @@ def build_app() -> None:
 
             elif kind == "simtx_restore_missing":
                 simtx_account_var.set("Not connected to SimTX")
+                simtx_telemetry_status_var.set("")
                 simtx_auth_status_var.set("No saved SimTX sign-in was found. Sign in to connect this account.")
                 update_simtx_controls()
 
@@ -6255,6 +6264,45 @@ def build_app() -> None:
 
             elif kind == "tx_simtx_state":
                 simtx_output_status_var.set(str(event.get("text") or event.get("state") or ""))
+                if event.get("state") in {"connecting", "reconnecting", "disconnected", "rejected"}:
+                    simtx_telemetry_status_var.set(
+                        "Waiting for SimTX telemetry."
+                        if event.get("state") in {"connecting", "reconnecting"}
+                        else ""
+                    )
+            elif kind == "tx_simtx_telemetry":
+                telemetry = event.get("telemetry")
+                if isinstance(telemetry, dict):
+                    parts = []
+                    try:
+                        frequency_mhz = float(telemetry.get("actual_frequency_hz", 0.0)) / 1_000_000.0
+                        if frequency_mhz > 0:
+                            parts.append(f"{frequency_mhz:.3f} MHz")
+                    except (TypeError, ValueError):
+                        pass
+                    try:
+                        forward_watts = float(telemetry.get("forward_power_watts", 0.0))
+                        parts.append(f"Forward {forward_watts:.1f} W")
+                    except (TypeError, ValueError):
+                        pass
+                    try:
+                        vswr = float(telemetry.get("vswr", 0.0))
+                        if vswr > 0:
+                            parts.append(f"VSWR {vswr:.2f}")
+                    except (TypeError, ValueError):
+                        pass
+                    try:
+                        buffer_seconds = float(telemetry.get("buffer_seconds", 0.0))
+                        parts.append(f"Buffer {buffer_seconds:.2f} s")
+                    except (TypeError, ValueError):
+                        pass
+                    try:
+                        temperature = float(telemetry.get("finals_temperature_c", 0.0))
+                        if temperature > 0:
+                            parts.append(f"PA {temperature:.0f} °C")
+                    except (TypeError, ValueError):
+                        pass
+                    simtx_telemetry_status_var.set(" · ".join(parts))
             elif kind == "simtx_directory_error":
                 details = safe_error_text(str(event.get("text") or "SimTX directory refresh failed."), 800)
                 simtx_auth_status_var.set(f"Could not refresh SimTX account data: {details}")
