@@ -34,10 +34,10 @@ class FakeConnection:
     def send_audio_samples(self, samples) -> None:
         self.frames.append(tuple(float(value) for value in samples))
 
-    def read_frame(self) -> SimTxFrame:
+    def read_frame(self, *, timeout: float | None = None) -> SimTxFrame:
         while not self.closed:
             try:
-                return self.incoming_frames.get(timeout=0.1)
+                return self.incoming_frames.get(timeout=timeout or 0.1)
             except queue.Empty:
                 continue
         raise ConnectionError("Fake SimTX connection closed.")
@@ -156,6 +156,34 @@ class SimTxOutputWorkerTests(unittest.TestCase):
         self.assertAlmostEqual(received["vswr"], 1.3, places=5)
         self.assertEqual(received["buffer_seconds"], 0.25)
         self.assertEqual(received["finals_temperature_c"], 45.0)
+        self.assertTrue(connection.closed)
+
+    def test_worker_sends_periodic_protocol_pings(self) -> None:
+        account = FakeAccount()
+        events: queue.Queue[dict] = queue.Queue()
+        connection = FakeConnection()
+        worker = SimTxOutputWorker(
+            account,
+            {
+                "server_id": "argon",
+                "station_id": "station-uuid",
+                "frequency_hz": 14_230_000.0,
+            },
+            queue.Queue(),
+            events,
+            threading.Event(),
+            connection_factory=lambda server, ticket: connection,
+        )
+        worker.PING_INTERVAL_SECONDS = 0.05
+        worker.start()
+
+        deadline = time.monotonic() + 2.0
+        while not connection.pings and time.monotonic() < deadline:
+            time.sleep(0.01)
+        worker.stop()
+
+        self.assertTrue(connection.pings)
+        self.assertGreaterEqual(connection.pings[0], 1)
         self.assertTrue(connection.closed)
 
     def test_server_ended_session_is_terminal_and_not_retried(self) -> None:
