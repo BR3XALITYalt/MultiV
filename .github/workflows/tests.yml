@@ -196,6 +196,41 @@ jobs:
           if xhe_result.returncode != 0:
               raise SystemExit("The xHE-AAC test-tone configuration did not validate.")
 
+          production_config = xhe_config.replace(
+              'mode = "B"',
+              'mode = "A"',
+          ).replace(
+              "occupancy = 0",
+              "occupancy = 3",
+          ).replace(
+              "if_hz = 1500.0",
+              "if_hz = 4900.0",
+          ).replace(
+              f"protection_b = {selected_protection}",
+              "protection_b = 2",
+          ).replace(
+              "stereo = false",
+              "stereo = true",
+          )
+          Path("drm-validation.toml").write_text(production_config, encoding="utf-8")
+          production_result = subprocess.run(
+              [
+                  "cargo", "run", "--release", "-q",
+                  "-p", "txitpy-drm-bridge", "--",
+                  "--check", "drm-validation.toml",
+              ],
+              text=True,
+              capture_output=True,
+              check=False,
+          )
+          print("10 kHz 64-QAM stereo production profile validation:")
+          if production_result.stdout:
+              print(production_result.stdout, end="")
+          if production_result.stderr:
+              print(production_result.stderr, end="")
+          if production_result.returncode != 0:
+              raise SystemExit("The 10 kHz 64-QAM stereo production profile did not validate.")
+
           quality_config = xhe_config.replace(
               "occupancy = 0",
               "occupancy = 2",
