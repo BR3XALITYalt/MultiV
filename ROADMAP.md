@@ -4,8 +4,8 @@
 
 - [x] TXITY
 - [x] SimTX account sign-in and server/station discovery
-- [x] SimTX output selector, game-ticket flow, TLS session, and PCM fan-out
-- [ ] SimTX live-server interoperability, telemetry/heartbeat handling, and long-duration validation
+- [x] SimTX output selector, game-ticket flow, TLS session, PCM fan-out, telemetry reader, and Ping/Pong heartbeat handling
+- [ ] SimTX live-server interoperability and long-duration validation
 
 ## Signal modes
 
