@@ -11,6 +11,8 @@ from simtx_api import (
     HELLO_STATUS_ACCEPTED,
     ROLE_TX_AUDIO,
     SESSION_STATE_BOUND,
+    SIMTX_AUDIO_MODULATIONS,
+    SIMTX_MODULATIONS,
     SimTxAccountClient,
     SimTxApiError,
     SimTxCredentials,
@@ -121,6 +123,30 @@ class SimTxProtobufTests(unittest.TestCase):
             station_binding[2][0][1],
             bytes.fromhex("9b2c1e472f0a4c558d1e6a7b8c9d0e1f"),
         )
+
+    def test_simtx_has_separate_nfm_and_wfm_modes(self) -> None:
+        self.assertIn("NFM", SIMTX_AUDIO_MODULATIONS)
+        self.assertIn("WFM", SIMTX_AUDIO_MODULATIONS)
+        self.assertNotIn("FM", SIMTX_MODULATIONS)
+        for modulation in SIMTX_AUDIO_MODULATIONS:
+            with self.subTest(modulation=modulation):
+                start = build_transmitter_start(
+                    station_id="3f2504e0-4f89-41d3-9a0c-0305e82c3301",
+                    modulation=modulation,
+                    frequency_hz=14_230_000.0,
+                    power_watts=10.0,
+                )
+                fields = decode_proto_fields(start)
+                self.assertEqual(fields[3][0][1].decode("ascii"), modulation)
+
+    def test_generic_fm_is_rejected(self) -> None:
+        with self.assertRaisesRegex(ValueError, "Unsupported SimTX modulation 'FM'"):
+            build_transmitter_start(
+                station_id="3f2504e0-4f89-41d3-9a0c-0305e82c3301",
+                modulation="FM",
+                frequency_hz=14_230_000.0,
+                power_watts=10.0,
+            )
 
     def test_audio_sample_block_is_little_endian_float32(self) -> None:
         fields = decode_proto_fields(build_audio_sample_block([0.0, 0.5, -1.0]))
