@@ -972,13 +972,14 @@ ICY_METADATA_INTERVAL = 4_096
 
 def _icy_metadata_block(title: str) -> bytes:
     """Encode one ICY StreamTitle block, including its 16-byte padding."""
-    clean_title = str(title or "").replace("\\r", " ").replace("\\n", " ").strip()
+    clean_title = str(title or "").replace(chr(13), " ").replace(chr(10), " ").strip()
     metadata = f"StreamTitle='{clean_title}';".encode("utf-8")
     blocks = (len(metadata) + 15) // 16
     if blocks > 255:
         metadata = metadata[:255 * 16]
         blocks = 255
-    return bytes((blocks,)) + metadata.ljust(blocks * 16, b"\\0")
+    padding = blocks * 16 - len(metadata)
+    return bytes((blocks,)) + metadata + bytes(padding)
 
 
 class LocalDRMPlaylistServer:
