@@ -5,6 +5,7 @@ from unittest import mock
 
 from update_manager import (
     _expected_filename,
+    _expected_versioned_filename,
     _schedule_windows_update,
     is_packaged,
     parse_update_manifest,
@@ -70,6 +71,49 @@ class UpdateManagerTests(unittest.TestCase):
         self.assertEqual(update.build_number, 42)
         self.assertEqual(update.filename, "MultiV-linux-x86_64.AppImage")
         self.assertEqual(update.sha256, "b" * 64)
+
+    def test_versioned_filename_includes_build_number(self):
+        self.assertEqual(
+            _expected_versioned_filename("windows-x86_64", 123),
+            "MultiV-windows-x86_64-123.exe",
+        )
+        self.assertEqual(
+            _expected_versioned_filename("linux-x86_64", 123),
+            "MultiV-linux-x86_64-123.AppImage",
+        )
+
+    def test_uses_immutable_package_url_when_manifest_provides_one(self):
+        manifest = self.manifest()
+        asset = manifest["assets"]["linux-x86_64"]
+        asset["immutable_filename"] = "MultiV-linux-x86_64-42.AppImage"
+        asset["immutable_url"] = (
+            "https://github.com/BR3XALITYalt/MultiV/releases/download/rolling/"
+            "MultiV-linux-x86_64-42.AppImage"
+        )
+        asset["immutable_sha256"] = "c" * 64
+
+        update = parse_update_manifest(
+            manifest, key="linux-x86_64", current_build=41
+        )
+
+        self.assertEqual(update.filename, "MultiV-linux-x86_64-42.AppImage")
+        self.assertEqual(update.download_url, asset["immutable_url"])
+        self.assertEqual(update.sha256, "c" * 64)
+
+    def test_rejects_an_immutable_package_from_another_build(self):
+        manifest = self.manifest()
+        asset = manifest["assets"]["linux-x86_64"]
+        asset["immutable_filename"] = "MultiV-linux-x86_64-41.AppImage"
+        asset["immutable_url"] = (
+            "https://github.com/BR3XALITYalt/MultiV/releases/download/rolling/"
+            "MultiV-linux-x86_64-41.AppImage"
+        )
+        asset["immutable_sha256"] = "c" * 64
+
+        with self.assertRaisesRegex(RuntimeError, "unexpected immutable package"):
+            parse_update_manifest(
+                manifest, key="linux-x86_64", current_build=40
+            )
 
     def test_same_or_older_build_is_not_an_update(self):
         self.assertIsNone(
