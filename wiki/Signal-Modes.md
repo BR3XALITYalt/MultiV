@@ -35,7 +35,7 @@ References: [FreeDV RADE](https://freedv.org/radio-autoencoder/) and [RADE C](ht
 
 ## DRM (experimental)
 
-MultiV uses a fixed JMusic station preset:
+MultiV uses a fixed DecDRM transmission profile:
 
 | Parameter | Value |
 | --- | --- |
@@ -47,11 +47,13 @@ MultiV uses a fixed JMusic station preset:
 | MSC protection | B = 2, A = 0 |
 | Real IF | 4.9 kHz |
 | Output level | -15 dBFS, band-limited |
-| Service | JMusic Audio, ID 0x00704A |
+| Default service label | Name Here |
+| Default service ID | 0x00704A |
 | Audio | xHE-AAC stereo |
-| Language / country | English (eng) / Vietnam (vn) |
+| Default language / programme type | English / Pop Music |
+| Default ISO language / country | eng / vn |
 
-The service text is **JMusic - Playing Top Hits Around The World!**. Input audio is normalized at -12 dBFS before encoding. The preset's station metadata and channel settings are locked in the interface.
+The service label, service ID, language, programme type, and optional ISO language and country codes are editable in **Advanced settings**. The description source can be **Fixed Text** (default: **Description Here**) or **Song File Name**, which uses the current playlist filename without its extension. Input audio is normalized at -12 dBFS before encoding. The modulation and channel parameters remain fixed.
 
 The selected microphone or supported playlist remains configurable. The output device and file paths from a standalone DecDRM station TOML are not used by MultiV: its bridge consumes the encoder's real-IF Float32 samples directly, then routes them to the enabled simulator outputs. SimTX uses USB with a 10 kHz bandwidth and zero audio low-cut to carry the already-generated DRM waveform.
 
