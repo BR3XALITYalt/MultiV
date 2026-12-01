@@ -492,7 +492,9 @@ def build_transmit_config(
     ssb_high_cut_hz: Any = 0,
     am_bandwidth_hz: Any = 12_000,
     am_pre_emphasis: bool = False,
-    drm_service_label: str = "",
+    drm_service_label: str = "Name Here",
+    drm_description_mode: str = "Fixed Text",
+    drm_description_text: str = "Description Here",
     drm_service_id: str = "0xB30001",
     drm_language: str = "English",
     drm_programme_type: str = "No programme type",
@@ -650,7 +652,9 @@ def build_transmit_config(
             "trebleDb": 0.0,
             "presenceDb": 0.0,
             "drive": 0.0,
-            "_txitpyDrmServiceLabel": str(drm_service_label or "").strip()[:16],
+            "_txitpyDrmServiceLabel": str(drm_service_label or "Name Here").strip()[:16],
+            "_txitpyDrmDescriptionMode": str(drm_description_mode or "Fixed Text").strip(),
+            "_txitpyDrmDescriptionText": str(drm_description_text or "Description Here").strip(),
             "_txitpyDrmServiceId": str(drm_service_id or "0xB30001").strip(),
             "_txitpyDrmLanguage": str(drm_language or "English").strip(),
             "_txitpyDrmProgrammeType": str(drm_programme_type or "No programme type").strip(),
@@ -1699,7 +1703,9 @@ class TxityTransmitter:
                 # This station profile is fixed. The selected audio input, output
                 # provider, frequency, and RF power remain controlled by MultiV.
                 drm_metadata = {
-                    "service_label": "JMusic Audio",
+                    "service_label": config.get("_txitpyDrmServiceLabel", "Name Here"),
+                    "description_mode": config.get("_txitpyDrmDescriptionMode", "Fixed Text"),
+                    "description_text": config.get("_txitpyDrmDescriptionText", "Description Here"),
                     "service_id": "0x00704A",
                     "language": "English",
                     "programme_type": "Pop Music",
