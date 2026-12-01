@@ -930,7 +930,7 @@ def write_drm_station_config(
         f"programme_type = {_toml_string(selected_programme_type)}",
         (
             f"text = [{_toml_string(selected_description)}]"
-            if selected_description_mode == "Fixed Text"
+            if selected_description_mode == "Fixed Text" or not playlist_url
             else "text = []"
         ),
     ]
