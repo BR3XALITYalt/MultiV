@@ -901,7 +901,7 @@ def write_drm_station_config(
     if selected_msc_mode not in DRM_MSC_MODES:
         raise ValueError("DRM MSC modulation must be 16-QAM or 64-QAM.")
     if isinstance(occupancy, bool) or not isinstance(occupancy, int) or occupancy not in DRM_OUTPUT_IF_HZ:
-        raise ValueError("TXITY DRM supports the 4.5 kHz and 9 kHz channel profiles.")
+        raise ValueError("TXITY DRM supports the 4.5 kHz, 9 kHz, and 10 kHz channel profiles.")
     output_if_hz = DRM_OUTPUT_IF_HZ[occupancy]
     if not isinstance(stereo, bool):
         raise ValueError("DRM stereo must be a boolean value.")
