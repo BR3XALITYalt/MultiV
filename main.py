@@ -5874,9 +5874,10 @@ def build_app() -> None:
                     and isinstance(frequency_retry_context, dict)
                     and bool(frequency_retry_context.get("pending"))
                 )
-                if state == "starting":
+                if state in {"starting", "stopping", "stopped"}:
                     auto_cycle_state["transmitting"] = False
                     cancel_auto_cycle_timer()
+                if state == "starting":
                     tx_last_status_signature = None
                     tx_negative_status_reason = None
                     tx_negative_status_count = 0
