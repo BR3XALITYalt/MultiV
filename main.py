@@ -6308,6 +6308,8 @@ def build_app() -> None:
                 simtx_auth_status_var.set(f"Could not refresh SimTX account data: {details}")
 
             elif kind == "simtx_signed_out":
+                simtx_telemetry_status_var.set("")
+                simtx_output_status_var.set("Not connected")
                 simtx_login_state["authorizing"] = False
                 simtx_login_state["verification_uri"] = ""
                 simtx_device_code_var.set("")
@@ -6319,6 +6321,7 @@ def build_app() -> None:
                 update_simtx_controls()
 
             elif kind == "simtx_cancelled":
+                simtx_telemetry_status_var.set("")
                 simtx_login_state["authorizing"] = False
                 simtx_login_state["verification_uri"] = ""
                 simtx_device_code_var.set("")
@@ -6326,6 +6329,7 @@ def build_app() -> None:
                 update_simtx_controls()
 
             elif kind == "simtx_error":
+                simtx_telemetry_status_var.set("")
                 simtx_login_state["authorizing"] = False
                 details = safe_error_text(str(event.get("text") or "SimTX account error."), 1_000)
                 simtx_auth_status_var.set(details)
