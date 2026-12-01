@@ -40,7 +40,7 @@ MultiV uses a fixed JMusic station preset:
 | Parameter | Value |
 | --- | --- |
 | Robustness mode | A |
-| Occupancy | 9 kHz (occupancy 3) |
+| Occupancy | 10 kHz (occupancy 3) |
 | MSC | 64-QAM |
 | SDC | 16-QAM |
 | Interleaving | Long (2 s) |
