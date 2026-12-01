@@ -517,11 +517,13 @@ def _handle_event(
         status = str(event.get("state") or "")
         logger.info("%s", safe_error_text(str(event.get("text") or status), 400))
         if status == "starting":
+            state["transmitter_stopping"] = False
             state["auto_cycle_deadline"] = None
             state["negative_reason"] = None
             state["negative_count"] = 0
             state["ptt_confirmed"] = False
         elif status == "transmitting":
+            state["transmitter_stopping"] = False
             interval_ms = int(plan.get("auto_cycle_interval_ms") or 0)
             if plan.get("auto_cycle_enabled") and interval_ms > 0:
                 state["auto_cycle_deadline"] = time.monotonic() + interval_ms / 1_000.0
@@ -529,9 +531,15 @@ def _handle_event(
                     "Automatic transmission restart scheduled in %d minutes.",
                     interval_ms // 60_000,
                 )
+        elif status == "stopping":
+            state["transmitter_stopping"] = True
+            if not state.get("auto_cycle_restart_pending"):
+                state["auto_cycle_deadline"] = None
         elif status == "stopped":
+            state["transmitter_stopping"] = False
             state["auto_cycle_deadline"] = None
             if state.get("retry_pending"):
+                state["auto_cycle_restart_pending"] = False
                 candidate_index = int(state["retry_candidate_index"])
                 candidates = plan["frequency_candidates"]
                 display_frequency, frequency_hz = candidates[candidate_index]
@@ -862,6 +870,7 @@ def run_headless(
             "retry_candidate_index": 0,
             "auto_cycle_deadline": None,
             "auto_cycle_restart_pending": False,
+            "transmitter_stopping": False,
         }
 
         try:
@@ -923,6 +932,7 @@ def run_headless(
                 if (
                     plan.get("auto_cycle_enabled")
                     and deadline is not None
+                    and not state.get("transmitter_stopping")
                     and time.monotonic() >= float(deadline)
                 ):
                     state["auto_cycle_deadline"] = None
