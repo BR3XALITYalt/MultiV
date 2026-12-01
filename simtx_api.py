@@ -574,6 +574,104 @@ def _first_text(fields: Mapping[int, list[tuple[int, int | bytes]]], number: int
     return value.decode("utf-8", "replace") if isinstance(value, bytes) else str(value)
 
 
+def _telemetry_float(
+    fields: Mapping[int, list[tuple[int, int | bytes]]],
+    number: int,
+    *,
+    wire_type: int,
+    format_string: str,
+) -> float:
+    value = _first(fields, number, None)
+    if value is None:
+        return 0.0
+    expected_size = struct.calcsize(format_string)
+    if not isinstance(value, bytes) or len(value) != expected_size:
+        raise SimTxProtocolError(
+            f"SimTX telemetry field {number} has an invalid fixed-width value."
+        )
+    result = float(struct.unpack(format_string, value)[0])
+    if not math.isfinite(result):
+        raise SimTxProtocolError(f"SimTX telemetry field {number} is not finite.")
+    return result
+
+
+def decode_simtx_telemetry(payload: bytes) -> dict[str, int | float | bool]:
+    """Decode a server TxTelemetry message into named numeric values."""
+    fields = decode_proto_fields(payload)
+
+    def integer(number: int) -> int:
+        value = _first(fields, number, 0)
+        if not isinstance(value, int):
+            raise SimTxProtocolError(
+                f"SimTX telemetry field {number} is not an integer."
+            )
+        return value
+
+    return {
+        "sequence": integer(1),
+        "server_time_ms": integer(2),
+        "actual_frequency_hz": _telemetry_float(
+            fields, 3, wire_type=1, format_string="<d"
+        ),
+        "requested_power_watts": _telemetry_float(
+            fields, 4, wire_type=5, format_string="<f"
+        ),
+        "forward_power_watts": _telemetry_float(
+            fields, 5, wire_type=5, format_string="<f"
+        ),
+        "delivered_power_watts": _telemetry_float(
+            fields, 6, wire_type=5, format_string="<f"
+        ),
+        "reflected_power_watts": _telemetry_float(
+            fields, 7, wire_type=5, format_string="<f"
+        ),
+        "vswr": _telemetry_float(
+            fields, 8, wire_type=5, format_string="<f"
+        ),
+        "mismatch_loss_db": _telemetry_float(
+            fields, 9, wire_type=5, format_string="<f"
+        ),
+        "transformer_loss_db": _telemetry_float(
+            fields, 10, wire_type=5, format_string="<f"
+        ),
+        "foldback_loss_db": _telemetry_float(
+            fields, 11, wire_type=5, format_string="<f"
+        ),
+        "alc_db": _telemetry_float(
+            fields, 12, wire_type=5, format_string="<f"
+        ),
+        "buffer_seconds": _telemetry_float(
+            fields, 13, wire_type=5, format_string="<f"
+        ),
+        "finals_temperature_c": _telemetry_float(
+            fields, 14, wire_type=5, format_string="<f"
+        ),
+        "thermal_foldback_db": _telemetry_float(
+            fields, 15, wire_type=5, format_string="<f"
+        ),
+        "pa_compression_db": _telemetry_float(
+            fields, 16, wire_type=5, format_string="<f"
+        ),
+        "pa_heat_watts": _telemetry_float(
+            fields, 17, wire_type=5, format_string="<f"
+        ),
+        "pa_efficiency_percent": _telemetry_float(
+            fields, 18, wire_type=5, format_string="<f"
+        ),
+        "pa_thermal_fault_active": bool(integer(19)),
+    }
+
+
+def build_ping_payload(nonce: int, client_time_ms: int | None = None) -> bytes:
+    """Encode a protocol Ping with an echoed nonce and client Unix timestamp."""
+    if isinstance(nonce, bool) or int(nonce) < 0:
+        raise ValueError("A SimTX ping nonce must be a non-negative integer.")
+    timestamp = int(time.time() * 1_000) if client_time_ms is None else int(client_time_ms)
+    if timestamp < 0:
+        raise ValueError("A SimTX ping timestamp must be non-negative.")
+    return proto_varint(1, int(nonce)) + proto_varint(2, timestamp)
+
+
 def encode_delimited_frame(member_number: int, payload: bytes) -> bytes:
     """Wrap a message in ClientFrame/ServerFrame oneof framing."""
     frame_body = proto_bytes(member_number, payload)
@@ -801,6 +899,15 @@ class SimTxGameConnection:
         payload = build_transmitter_start(**settings)
         self.socket.sendall(encode_delimited_frame(12, payload))
         self._tx_started = True
+
+    def send_ping(self, nonce: int) -> int:
+        """Send a protocol Ping and return its client Unix timestamp in milliseconds."""
+        if self._closed:
+            raise RuntimeError("The SimTX connection is closed.")
+        client_time_ms = int(time.time() * 1_000)
+        payload = build_ping_payload(nonce, client_time_ms)
+        self.socket.sendall(encode_delimited_frame(2, payload))
+        return client_time_ms
 
     def read_frame(self, *, timeout: float | None = None) -> SimTxFrame:
         if self._closed:
