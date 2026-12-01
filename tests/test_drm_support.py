@@ -228,7 +228,7 @@ class DRMConfigurationTests(unittest.TestCase):
         self.assertEqual(service["programme_type"], "Pop Music")
         self.assertEqual(service["iso_language"], "eng")
         self.assertEqual(service["iso_country"], "vn")
-        self.assertEqual(service["text"], ["Description Here"])
+        self.assertNotIn("text", service)
         self.assertEqual(service["audio"]["codec"], "xhe-aac")
         self.assertTrue(service["audio"]["stereo"])
         self.assertEqual(service["audio"]["input"]["level_dbfs"], -12.0)
