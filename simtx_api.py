@@ -668,12 +668,23 @@ def decode_simtx_telemetry(payload: bytes) -> dict[str, int | float | bool]:
 
 def build_ping_payload(nonce: int, client_time_ms: int | None = None) -> bytes:
     """Encode a protocol Ping with an echoed nonce and client Unix timestamp."""
-    if isinstance(nonce, bool) or int(nonce) < 0:
-        raise ValueError("A SimTX ping nonce must be a non-negative integer.")
-    timestamp = int(time.time() * 1_000) if client_time_ms is None else int(client_time_ms)
-    if timestamp < 0:
-        raise ValueError("A SimTX ping timestamp must be non-negative.")
-    return proto_varint(1, int(nonce)) + proto_varint(2, timestamp)
+    if (
+        isinstance(nonce, bool)
+        or not isinstance(nonce, int)
+        or not 0 <= nonce <= 0xFFFFFFFFFFFFFFFF
+    ):
+        raise ValueError("A SimTX ping nonce must be an unsigned 64-bit integer.")
+    if client_time_ms is None:
+        timestamp = int(time.time() * 1_000)
+    else:
+        if (
+            isinstance(client_time_ms, bool)
+            or not isinstance(client_time_ms, int)
+            or not 0 <= client_time_ms <= 0xFFFFFFFFFFFFFFFF
+        ):
+            raise ValueError("A SimTX ping timestamp must be an unsigned 64-bit integer.")
+        timestamp = client_time_ms
+    return proto_varint(1, nonce) + proto_varint(2, timestamp)
 
 
 def encode_delimited_frame(member_number: int, payload: bytes) -> bytes:
