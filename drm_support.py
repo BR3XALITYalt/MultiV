@@ -1034,7 +1034,7 @@ class LocalDRMPlaylistServer:
 
                 token, path = track
                 url = f"http://127.0.0.1:{owner.port}/track/{token}/{quote(path.name)}"
-                title = path.stem.replace("\\r", " ").replace("\\n", " ").strip()
+                title = path.stem.replace("\r", " ").replace("\n", " ").strip()
                 body = (f"#EXTM3U\n#EXTINF:-1,{title}\n" + url + "\n").encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "audio/x-mpegurl; charset=utf-8")
