@@ -42,6 +42,7 @@ from drm_support import (
 )
 from nfm_modulator import NFM_PROFILES, NFM_DEFAULT_PROFILE
 from simtx_account import SimTxAccountManager
+from transmission_cycle import auto_cycle_delay_ms
 from simtx_api import (
     SIMTX_AUDIO_MODULATIONS,
     SIMTX_DRM_BANDWIDTH_HZ,
@@ -332,6 +333,9 @@ def build_app() -> None:
     icecast_ui_refresh_callback: Any = None
     tx_playlist_shuffle_var = tk.BooleanVar(root, saved_bool("playlist_shuffle", False))
     tx_playlist_loop_var = tk.BooleanVar(root, saved_bool("playlist_loop", False))
+    tx_auto_cycle_enabled_var = tk.BooleanVar(root, saved_bool("auto_cycle_enabled", False))
+    tx_auto_cycle_minutes_var = tk.StringVar(root, saved_text("auto_cycle_minutes", "10"))
+    tx_auto_cycle_status_var = tk.StringVar(root, "Automatic restart is disabled.")
     tx_playlist_status_var = tk.StringVar(
         root,
         (
@@ -529,6 +533,8 @@ def build_app() -> None:
             "playlist_excluded_files": sorted(tx_playlist_excluded_files),
             "playlist_shuffle": tx_playlist_shuffle_var.get(),
             "playlist_loop": tx_playlist_loop_var.get(),
+            "auto_cycle_enabled": tx_auto_cycle_enabled_var.get(),
+            "auto_cycle_minutes": tx_auto_cycle_minutes_var.get(),
             "cw_text": tx_cw_text_var.get(),
             "cw_wpm": tx_cw_wpm_var.get(),
             "cw_loop": tx_cw_loop_var.get(),
@@ -1119,6 +1125,8 @@ def build_app() -> None:
 
     def disconnect_discord() -> None:
         nonlocal discord_authenticated, current_page
+        cancel_auto_cycle_timer()
+        auto_cycle_state["transmitting"] = False
         pending_live_apply = live_reconfigure_state.get("after_id")
         if pending_live_apply is not None:
             try:
@@ -1126,6 +1134,8 @@ def build_app() -> None:
             except tk.TclError:
                 pass
         live_reconfigure_state["after_id"] = None
+        cancel_auto_cycle_timer()
+        auto_cycle_state["transmitting"] = False
         live_reconfigure_state["request"] = None
         live_reconfigure_state["active_request"] = None
         live_reconfigure_state["stopping"] = False
@@ -1152,6 +1162,8 @@ def build_app() -> None:
             except tk.TclError:
                 pass
             live_reconfigure_state["after_id"] = None
+        cancel_auto_cycle_timer()
+        auto_cycle_state["transmitting"] = False
         live_reconfigure_state["request"] = None
         live_reconfigure_state["stopping"] = False
         playlist_watch_stop.set()
@@ -1674,6 +1686,11 @@ def build_app() -> None:
         "active_request": None,
         "stopping": False,
         "cancelled": False,
+        "auto_cycle_restart": False,
+    }
+    auto_cycle_state: dict[str, Any] = {
+        "after_id": None,
+        "transmitting": False,
     }
 
     def update_transmit_button() -> None:
@@ -1739,6 +1756,9 @@ def build_app() -> None:
             drm_stereo=tx_drm_stereo_var.get(),
             drm_interleaving=tx_drm_interleaving_var.get().split(" ", 1)[0].casefold(),
         )
+        if tx_auto_cycle_enabled_var.get():
+            auto_cycle_delay_ms(tx_auto_cycle_minutes_var.get())
+
         if config["mode"] == "CW":
             audio_source = "mic"
         else:
@@ -2047,6 +2067,9 @@ def build_app() -> None:
 
         live_reconfigure_state["stopping"] = True
         live_reconfigure_state["cancelled"] = False
+        live_reconfigure_state["auto_cycle_restart"] = False
+        cancel_auto_cycle_timer()
+        auto_cycle_state["transmitting"] = False
         frequency_retry_context = None
         tx_status_var.set("Applying changes. Transmission will briefly pause.")
         if request["audio_source"] == "playlist":
@@ -2063,6 +2086,7 @@ def build_app() -> None:
                 root.after_cancel(previous)
             except tk.TclError:
                 pass
+        update_auto_cycle_schedule()
         try:
             # Sliders emit many writes while dragging. Apply one update after
             # the user has paused, rather than restarting on every slider tick.
@@ -2085,6 +2109,7 @@ def build_app() -> None:
         live_reconfigure_state["stopping"] = False
         cancelled = bool(live_reconfigure_state["cancelled"])
         live_reconfigure_state["cancelled"] = False
+        live_reconfigure_state["auto_cycle_restart"] = False
 
         if request is None or cancelled:
             live_reconfigure_state["active_request"] = None
@@ -2101,6 +2126,86 @@ def build_app() -> None:
             )
             update_transmit_button()
 
+    def cancel_auto_cycle_timer() -> None:
+        pending = auto_cycle_state.get("after_id")
+        if pending is not None:
+            try:
+                root.after_cancel(pending)
+            except tk.TclError:
+                pass
+            auto_cycle_state["after_id"] = None
+
+    def begin_auto_cycle_restart() -> None:
+        auto_cycle_state["after_id"] = None
+        if (
+            not tx_auto_cycle_enabled_var.get()
+            or not auto_cycle_state["transmitting"]
+            or not transmitter.is_busy
+            or live_reconfigure_state["stopping"]
+        ):
+            return
+
+        request = live_reconfigure_state.get("active_request")
+        if not isinstance(request, dict):
+            tx_auto_cycle_status_var.set("Automatic restart is waiting for an active transmission.")
+            return
+
+        live_reconfigure_state["request"] = request
+        live_reconfigure_state["stopping"] = True
+        live_reconfigure_state["cancelled"] = False
+        live_reconfigure_state["auto_cycle_restart"] = True
+        auto_cycle_state["transmitting"] = False
+        tx_auto_cycle_status_var.set("Restarting all enabled outputs...")
+        tx_status_var.set("Scheduled restart: stopping all enabled outputs...")
+        frequency_retry_context = None
+        transmitter.stop()
+        update_transmit_button()
+
+    def update_auto_cycle_schedule(*_args) -> None:
+        cancel_auto_cycle_timer()
+        if not tx_auto_cycle_enabled_var.get():
+            tx_auto_cycle_status_var.set("Automatic restart is disabled.")
+            if (
+                live_reconfigure_state["stopping"]
+                and live_reconfigure_state["auto_cycle_restart"]
+            ):
+                live_reconfigure_state["request"] = None
+                live_reconfigure_state["cancelled"] = True
+                live_reconfigure_state["auto_cycle_restart"] = False
+                tx_status_var.set("Stopping transmission...")
+            return
+
+        try:
+            delay_ms = auto_cycle_delay_ms(tx_auto_cycle_minutes_var.get())
+            interval_minutes = delay_ms // 60_000
+        except ValueError as exc:
+            tx_auto_cycle_status_var.set(str(exc))
+            return
+
+        if live_reconfigure_state["stopping"]:
+            tx_auto_cycle_status_var.set(
+                f"Next restart will be scheduled after transmission resumes ({interval_minutes} minutes)."
+            )
+            return
+
+        if auto_cycle_state["transmitting"] and transmitter.is_busy:
+            auto_cycle_state["after_id"] = root.after(
+                delay_ms,
+                begin_auto_cycle_restart,
+            )
+            tx_auto_cycle_status_var.set(
+                f"All enabled outputs restart together every {interval_minutes} minutes."
+            )
+        else:
+            tx_auto_cycle_status_var.set(
+                f"Cycle starts when a transmission becomes active ({interval_minutes} minutes)."
+            )
+
+    tx_auto_cycle_enabled_var.trace_add("write", schedule_tx_settings_save)
+    tx_auto_cycle_enabled_var.trace_add("write", update_auto_cycle_schedule)
+    tx_auto_cycle_minutes_var.trace_add("write", schedule_tx_settings_save)
+    tx_auto_cycle_minutes_var.trace_add("write", update_auto_cycle_schedule)
+
     def has_configured_icecast_output() -> bool:
         if not icecast_output_enabled_var.get():
             return False
@@ -2116,6 +2221,8 @@ def build_app() -> None:
     def toggle_transmission() -> None:
         nonlocal frequency_retry_context
         if live_reconfigure_state["stopping"]:
+            cancel_auto_cycle_timer()
+            live_reconfigure_state["auto_cycle_restart"] = False
             # A second click during the automatic restart cancels the restart;
             # the current transmitter has already received its stop request.
             live_reconfigure_state["request"] = None
@@ -2134,6 +2241,9 @@ def build_app() -> None:
             live_reconfigure_state["after_id"] = None
 
         if transmitter.is_busy:
+            cancel_auto_cycle_timer()
+            auto_cycle_state["transmitting"] = False
+            live_reconfigure_state["auto_cycle_restart"] = False
             live_reconfigure_state["request"] = None
             live_reconfigure_state["active_request"] = None
             live_reconfigure_state["cancelled"] = False
@@ -2150,6 +2260,7 @@ def build_app() -> None:
 
         live_reconfigure_state["request"] = None
         live_reconfigure_state["cancelled"] = False
+        live_reconfigure_state["auto_cycle_restart"] = False
         try:
             request = build_transmission_request()
             start_transmission_request(request)
@@ -5693,6 +5804,8 @@ def build_app() -> None:
                     and bool(frequency_retry_context.get("pending"))
                 )
                 if state == "starting":
+                    auto_cycle_state["transmitting"] = False
+                    cancel_auto_cycle_timer()
                     tx_last_status_signature = None
                     tx_negative_status_reason = None
                     tx_negative_status_count = 0
@@ -5700,9 +5813,15 @@ def build_app() -> None:
                     tx_terminal_server_message = None
                     tx_terminal_error_message = None
                 elif state == "stopped":
+                    auto_cycle_state["transmitting"] = False
+                    cancel_auto_cycle_timer()
                     tx_negative_status_reason = None
                     tx_negative_status_count = 0
                     tx_ptt_confirmed = False
+
+                if state == "transmitting":
+                    auto_cycle_state["transmitting"] = True
+                    update_auto_cycle_schedule()
 
                 if live_restart:
                     was_cancelled = bool(live_reconfigure_state["cancelled"])
@@ -5739,6 +5858,8 @@ def build_app() -> None:
                 update_transmit_button()
 
             elif kind == "tx_error":
+                cancel_auto_cycle_timer()
+                auto_cycle_state["transmitting"] = False
                 cancel_pending_live_reconfigure()
                 details = safe_error_text(str(event.get("text") or "Transmission failed."), 800)
                 traceback_text = str(event.get("traceback") or "").strip()
@@ -5767,6 +5888,8 @@ def build_app() -> None:
                 traceback_text = str(event.get("traceback") or "").strip()
                 fatal = bool(event.get("fatal"))
                 if fatal:
+                    cancel_auto_cycle_timer()
+                    auto_cycle_state["transmitting"] = False
                     tx_terminal_error_message = f"Transmission error: {details}"
                     tx_status_var.set(tx_terminal_error_message)
                     transmitter.stop()
