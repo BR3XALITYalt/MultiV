@@ -42,6 +42,11 @@ from drm_support import (
 )
 from nfm_modulator import NFM_PROFILES, NFM_DEFAULT_PROFILE
 from simtx_account import SimTxAccountManager
+from simtx_api import (
+    SIMTX_AUDIO_MODULATIONS,
+    SIMTX_DRM_BANDWIDTH_HZ,
+    SIMTX_DRM_MODULATION,
+)
 from transmitter import (
     TxityTransmitter,
     apply_nfm_transport,
@@ -397,7 +402,14 @@ def build_app() -> None:
     simtx_server_choice_var = tk.StringVar(root, saved_text("simtx_server_id", ""))
     simtx_station_choice_var = tk.StringVar(root, saved_text("simtx_station_id", ""))
     simtx_antenna_choice_var = tk.StringVar(root, saved_text("simtx_antenna_id", ""))
-    simtx_modulation_var = tk.StringVar(root, saved_text("simtx_modulation", "USB"))
+    saved_simtx_modulation = saved_text("simtx_modulation", "USB").strip().upper()
+    if saved_simtx_modulation == "FM":
+        saved_simtx_modulation = "NFM"
+    elif saved_simtx_modulation == "AM":
+        saved_simtx_modulation = "AM_DSB_FC"
+    if saved_simtx_modulation not in SIMTX_AUDIO_MODULATIONS:
+        saved_simtx_modulation = "USB"
+    simtx_modulation_var = tk.StringVar(root, saved_simtx_modulation)
     simtx_frequency_var = tk.StringVar(root, saved_text("simtx_frequency_mhz", "14.230"))
     simtx_power_watts_var = tk.StringVar(root, saved_text("simtx_power_watts", "10"))
     simtx_audio_gain_var = tk.StringVar(root, saved_text("simtx_audio_gain", "1.0"))
@@ -1744,17 +1756,36 @@ def build_app() -> None:
                 raise ValueError("Select an online SimTX server and a station or satellite.")
             try:
                 frequency_hz = float(simtx_frequency_var.get()) * 1_000_000.0
+                simtx_drm_passthrough = str(config.get("_txitpyMode") or "").upper() == "DRM"
+                if simtx_drm_passthrough:
+                    # DecDRM has already generated the DRM waveform at a real IF.
+                    # Carry it through SimTX's USB audio path inside a 10 kHz channel.
+                    simtx_modulation_var.set(SIMTX_DRM_MODULATION)
+                    simtx_bandwidth_var.set(str(int(SIMTX_DRM_BANDWIDTH_HZ)))
+                    simtx_low_cut_var.set("0")
                 simtx_settings = {
                     "server_id": server_id, "station_id": station_id,
                     "antenna_id": antenna_id, "rig_id": simtx_rig_id_var.get().strip(),
-                    "modulation": simtx_modulation_var.get().strip().upper(),
+                    "modulation": (
+                        SIMTX_DRM_MODULATION
+                        if simtx_drm_passthrough
+                        else simtx_modulation_var.get().strip().upper()
+                    ),
                     "frequency_hz": frequency_hz,
                     "power_watts": float(simtx_power_watts_var.get()),
                     "audio_gain": float(simtx_audio_gain_var.get()),
-                    "bandwidth_hz": float(simtx_bandwidth_var.get()),
-                    "audio_low_cut_hz": float(simtx_low_cut_var.get()),
+                    "bandwidth_hz": (
+                        SIMTX_DRM_BANDWIDTH_HZ
+                        if simtx_drm_passthrough
+                        else float(simtx_bandwidth_var.get())
+                    ),
+                    "audio_low_cut_hz": (
+                        0.0 if simtx_drm_passthrough
+                        else float(simtx_low_cut_var.get())
+                    ),
                     "duty_cycle": float(simtx_duty_cycle_var.get()),
                     "sample_rate": 48_000,
+                    "drm_passthrough": simtx_drm_passthrough,
                 }
             except (TypeError, ValueError) as exc:
                 raise ValueError("SimTX frequency and transmitter parameters must be numeric.") from exc
@@ -2585,7 +2616,13 @@ def build_app() -> None:
         simtx_settings_grid.grid_columnconfigure(0, weight=1)
         simtx_settings_grid.grid_columnconfigure(1, weight=1)
         make_label(simtx_output_body, "Modulation", font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(8, 2))
-        simtx_modulation_picker = ttk.Combobox(simtx_output_body, textvariable=simtx_modulation_var, values=("AM", "FM", "USB", "LSB", "CW", "DIGI"), state="readonly", width=20)
+        simtx_modulation_picker = ttk.Combobox(
+            simtx_output_body,
+            textvariable=simtx_modulation_var,
+            values=SIMTX_AUDIO_MODULATIONS,
+            state="readonly",
+            width=20,
+        )
         simtx_modulation_picker.pack(anchor="w")
         make_label(simtx_output_body, variable=simtx_output_status_var, font=("Segoe UI", 9)).pack(anchor="w", pady=(8, 0))
 
