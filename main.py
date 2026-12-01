@@ -3253,13 +3253,13 @@ def build_app() -> None:
         drm_metadata_card = make_card(advanced_container, padding=16)
         make_label(
             drm_metadata_card,
-            "DRM service metadata",
+            "JMusic DRM station preset",
             font=("Segoe UI", 15, "bold"),
             
         ).pack(anchor="w", pady=(0, 4))
         make_label(
             drm_metadata_card,
-            "These values are broadcast in the DRM service information. A blank service label uses the station name.",
+            "Fixed station profile: Mode A, 9 kHz, 64-QAM stereo, JMusic Audio metadata. The selected audio input, RF frequency, RF power, and output destinations remain configurable.",
             font=("Segoe UI", 9, "normal"),
             color=palette["mutedForeground"],
             
@@ -3486,6 +3486,18 @@ def build_app() -> None:
             
             wraplength=400,
         ).pack(anchor="w", padx=6, pady=(4, 0))
+
+        def lock_drm_preset_controls(widget: Any) -> None:
+            """Prevent edits to fields overridden by the fixed JMusic station profile."""
+            for child in widget.winfo_children():
+                try:
+                    child.configure(state="disabled")
+                except tk.TclError:
+                    pass
+                lock_drm_preset_controls(child)
+
+        lock_drm_preset_controls(drm_metadata_fields)
+        lock_drm_preset_controls(drm_audio_fields)
 
         def update_drm_metadata_visibility() -> None:
             if tx_mode_var.get().strip().upper() == "DRM":
