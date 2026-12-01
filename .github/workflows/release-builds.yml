@@ -394,6 +394,7 @@ jobs:
         env:
           APP_VERSION: ${{ needs.prepare.outputs.app_version }}
           APP_BUILD_NUMBER: ${{ github.run_number }}
+          APP_BUILD_ATTEMPT: ${{ github.run_attempt }}
           APP_COMMIT: ${{ github.sha }}
           REPOSITORY: ${{ github.repository }}
         run: |
@@ -406,6 +407,7 @@ jobs:
           from pathlib import Path
 
           build = int(os.environ["APP_BUILD_NUMBER"])
+          attempt = int(os.environ["APP_BUILD_ATTEMPT"])
           repository = os.environ["REPOSITORY"]
           files = {
               "windows-x86_64": "MultiV-windows-x86_64.exe",
@@ -416,7 +418,7 @@ jobs:
               path = Path("release-out") / filename
               if not path.is_file():
                   raise SystemExit(f"Missing platform build: {path}")
-              immutable_filename = f"MultiV-{platform}-{build}{path.suffix}"
+              immutable_filename = f"MultiV-{platform}-{build}-a{attempt}{path.suffix}"
               immutable_path = Path("release-out") / immutable_filename
               shutil.copy2(path, immutable_path)
 
@@ -442,6 +444,7 @@ jobs:
               "channel": "rolling",
               "version": os.environ["APP_VERSION"],
               "build_number": build,
+              "run_attempt": attempt,
               "commit": os.environ["APP_COMMIT"],
               "assets": assets,
           }
@@ -453,6 +456,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPOSITORY: ${{ github.repository }}
           BUILD_NUMBER: ${{ github.run_number }}
+          BUILD_ATTEMPT: ${{ github.run_attempt }}
           COMMIT: ${{ github.sha }}
         run: |
           set -euo pipefail
@@ -465,8 +469,8 @@ jobs:
             # Target the current default branch only when the release is first created.
             gh release create rolling --repo "$REPOSITORY" --title "$title" --notes "$notes" --prerelease --target main
           fi
-          windows_versioned="release-out/MultiV-windows-x86_64-$BUILD_NUMBER.exe"
-          linux_versioned="release-out/MultiV-linux-x86_64-$BUILD_NUMBER.AppImage"
+          windows_versioned="release-out/MultiV-windows-x86_64-$BUILD_NUMBER-a$BUILD_ATTEMPT.exe"
+          linux_versioned="release-out/MultiV-linux-x86_64-$BUILD_NUMBER-a$BUILD_ATTEMPT.AppImage"
           gh release upload rolling --repo "$REPOSITORY" \
             "$windows_versioned" "$windows_versioned.sha256" \
             "$linux_versioned" "$linux_versioned.sha256" \
