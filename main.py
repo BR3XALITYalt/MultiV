@@ -267,10 +267,14 @@ def build_app() -> None:
     )
     tx_mode_help_var = tk.StringVar(root, "AM uses a carrier with upper and lower sidebands.")
     tx_drm_service_label_var = tk.StringVar(root, saved_text("drm_service_label", "Name Here"))
+    if tx_drm_service_label_var.get().strip().casefold() in {"", "jmusic audio", "blabs"}:
+        tx_drm_service_label_var.set("Name Here")
     tx_drm_description_mode_var = tk.StringVar(root, saved_text("drm_description_mode", "Fixed Text"))
     if tx_drm_description_mode_var.get() not in {"Fixed Text", "Song File Name"}:
         tx_drm_description_mode_var.set("Fixed Text")
     tx_drm_description_text_var = tk.StringVar(root, saved_text("drm_description_text", "Description Here"))
+    if not tx_drm_description_text_var.get().strip():
+        tx_drm_description_text_var.set("Description Here")
     tx_drm_service_id_var = tk.StringVar(root, saved_text("drm_service_id", "0xB30001"))
     tx_drm_language_var = tk.StringVar(root, saved_text("drm_language", "English"))
     tx_drm_programme_type_var = tk.StringVar(root, saved_text("drm_programme_type", "No programme type"))
