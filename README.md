@@ -55,7 +55,7 @@ Packaged builds check for updates when they start. MultiV asks before installing
 
 Open **Accounts** to manage simulator identities. TXITY uses its official Discord sign-in flow. SimTX uses device authorization: MultiV opens the SimTX approval page, displays a one-time code, and stores the rotating refresh credential in the operating-system credential manager. SimTX account access includes online-server and persistent-station discovery.
 
-The **Transmit** page supports TXITY, SimTX, and Icecast as independent outputs. SimTX lets you choose an online server, persistent station or satellite, and antenna, then configure modulation, frequency, RF power in watts, audio gain, bandwidth, audio low-cut, and duty cycle. SimTX uses its own game ticket and TLS session; it does not depend on TXITY sign-in. Live-server interoperability still needs validation.
+The **Transmit** page supports TXITY, SimTX, and Icecast as independent outputs. SimTX lets you choose an online server, persistent station or satellite, and antenna, then configure modulation, frequency, RF power in watts, audio gain, bandwidth, audio low-cut, and duty cycle. SimTX uses its own game ticket and TLS session; it does not depend on TXITY sign-in. MultiV reads live transmitter telemetry and sends periodic protocol pings while connected; the SimTX card displays frequency, forward power, VSWR, buffer level, and PA temperature. Live-server interoperability and long-duration stability still need validation.
 
 ## Start a transmission
 
