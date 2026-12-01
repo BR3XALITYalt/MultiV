@@ -541,6 +541,19 @@ class TransmitterProtocolTests(unittest.TestCase):
         self.assertEqual(config["presenceDb"], 0)
         self.assertEqual(config["drive"], 0)
 
+    def test_drm_station_runtime_reads_editable_metadata_from_config(self):
+        transmitter_source = (
+            Path(__file__).resolve().parents[1] / "transmitter.py"
+        ).read_text(encoding="utf-8")
+        for key in (
+            "_txitpyDrmServiceId",
+            "_txitpyDrmLanguage",
+            "_txitpyDrmProgrammeType",
+            "_txitpyDrmIsoLanguage",
+            "_txitpyDrmIsoCountry",
+        ):
+            self.assertIn(f'config.get("{key}"', transmitter_source)
+
     def test_drm_metadata_defaults_are_available_without_custom_values(self):
         config = build_transmit_config(
             station_name="Example DRM",
@@ -554,11 +567,11 @@ class TransmitterProtocolTests(unittest.TestCase):
         self.assertEqual(config["_txitpyDrmServiceLabel"], "Name Here")
         self.assertEqual(config["_txitpyDrmDescriptionMode"], "Fixed Text")
         self.assertEqual(config["_txitpyDrmDescriptionText"], "Description Here")
-        self.assertEqual(config["_txitpyDrmServiceId"], "0xB30001")
+        self.assertEqual(config["_txitpyDrmServiceId"], "0x00704A")
         self.assertEqual(config["_txitpyDrmLanguage"], "English")
-        self.assertEqual(config["_txitpyDrmProgrammeType"], "No programme type")
-        self.assertEqual(config["_txitpyDrmIsoLanguage"], "")
-        self.assertEqual(config["_txitpyDrmIsoCountry"], "")
+        self.assertEqual(config["_txitpyDrmProgrammeType"], "Pop Music")
+        self.assertEqual(config["_txitpyDrmIsoLanguage"], "eng")
+        self.assertEqual(config["_txitpyDrmIsoCountry"], "vn")
         self.assertEqual(config["_txitpyDrmAudioCodec"], "xHE-AAC")
         self.assertEqual(config["_txitpyDrmInterleaving"], "long")
 
