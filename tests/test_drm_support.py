@@ -197,7 +197,7 @@ class DRMConfigurationTests(unittest.TestCase):
     def test_drm_playlist_formats_are_explicit(self):
         self.assertEqual(DRM_PLAYLIST_EXTENSIONS, {".ogg", ".mp3", ".flac"})
 
-    def test_writes_fixed_jmusic_station_profile_and_dynamic_playlist_input(self):
+    def test_writes_fixed_station_profile_and_dynamic_playlist_input(self):
         with tempfile.TemporaryDirectory() as folder:
             path = write_drm_station_config(
                 Path(folder) / "station.toml",
@@ -220,13 +220,13 @@ class DRMConfigurationTests(unittest.TestCase):
         self.assertTrue(config["output"]["band_limit"])
         self.assertEqual(len(config["service"]), 1)
         service = config["service"][0]
-        self.assertEqual(service["label"], "JMusic Audio")
+        self.assertEqual(service["label"], "Name Here")
         self.assertEqual(service["id"], 0x00704A)
         self.assertEqual(service["language"], "English")
         self.assertEqual(service["programme_type"], "Pop Music")
         self.assertEqual(service["iso_language"], "eng")
         self.assertEqual(service["iso_country"], "vn")
-        self.assertEqual(service["text"], ["JMusic - Playing Top Hits Around The World!"])
+        self.assertEqual(service["text"], ["Description Here"])
         self.assertEqual(service["audio"]["codec"], "xhe-aac")
         self.assertTrue(service["audio"]["stereo"])
         self.assertEqual(service["audio"]["input"]["level_dbfs"], -12.0)
@@ -234,6 +234,21 @@ class DRMConfigurationTests(unittest.TestCase):
             service["audio"]["input"]["url"],
             "http://127.0.0.1:12345/playlist.m3u",
         )
+        self.assertFalse(service["audio"]["input"]["stream_titles"])
+
+    def test_song_filename_description_uses_stream_titles(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = write_drm_station_config(
+                Path(folder) / "station.toml",
+                station_name="Example Radio",
+                playlist_url="http://127.0.0.1:12345/playlist.m3u",
+                description_mode="Song File Name",
+            )
+            service = tomllib.loads(path.read_text(encoding="utf-8"))["service"][0]
+
+        self.assertEqual(service["label"], "Name Here")
+        self.assertEqual(service["text"], [])
+        self.assertTrue(service["audio"]["input"]["stream_titles"])
 
     def test_drm_quality_profiles_select_occupancy_modulation_and_stereo(self):
         robust = drm_quality_profile_settings(DRM_QUALITY_PROFILES[0])
@@ -299,7 +314,7 @@ class DRMConfigurationTests(unittest.TestCase):
         self.assertEqual(service["iso_language"], "eng")
         self.assertEqual(service["iso_country"], "us")
 
-    def test_jmusic_station_metadata_defaults(self):
+    def test_station_metadata_defaults(self):
         with tempfile.TemporaryDirectory() as folder:
             path = write_drm_station_config(
                 Path(folder) / "station.toml",
@@ -308,7 +323,7 @@ class DRMConfigurationTests(unittest.TestCase):
             )
             service = tomllib.loads(path.read_text(encoding="utf-8"))["service"][0]
 
-        self.assertEqual(service["label"], "JMusic Audio")
+        self.assertEqual(service["label"], "Name Here")
         self.assertEqual(service["id"], 0x00704A)
         self.assertEqual(service["language"], "English")
         self.assertEqual(service["programme_type"], "Pop Music")
@@ -449,10 +464,12 @@ class DRMPlaylistServerTests(unittest.TestCase):
             try:
                 playlist = urlopen(server.url, timeout=3).read().decode("utf-8")
                 self.assertTrue(playlist.startswith("#EXTM3U\n"))
-                self.assertEqual(urlopen(playlist.splitlines()[1], timeout=3).read(), b"first-track-data")
+                self.assertIn("#EXTINF:-1,first-track", playlist)
+                self.assertEqual(urlopen(playlist.splitlines()[2], timeout=3).read(), b"first-track-data")
 
                 playlist = urlopen(server.url, timeout=3).read().decode("utf-8")
-                self.assertEqual(urlopen(playlist.splitlines()[1], timeout=3).read(), b"second-track-data")
+                self.assertIn("#EXTINF:-1,second-track", playlist)
+                self.assertEqual(urlopen(playlist.splitlines()[2], timeout=3).read(), b"second-track-data")
 
                 with self.assertRaises(HTTPError) as error:
                     urlopen(server.url, timeout=3)
