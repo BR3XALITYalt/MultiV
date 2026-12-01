@@ -551,7 +551,9 @@ class TransmitterProtocolTests(unittest.TestCase):
             allow_overlap=False,
             auth_token="test-token",
         )
-        self.assertEqual(config["_txitpyDrmServiceLabel"], "")
+        self.assertEqual(config["_txitpyDrmServiceLabel"], "Name Here")
+        self.assertEqual(config["_txitpyDrmDescriptionMode"], "Fixed Text")
+        self.assertEqual(config["_txitpyDrmDescriptionText"], "Description Here")
         self.assertEqual(config["_txitpyDrmServiceId"], "0xB30001")
         self.assertEqual(config["_txitpyDrmLanguage"], "English")
         self.assertEqual(config["_txitpyDrmProgrammeType"], "No programme type")
