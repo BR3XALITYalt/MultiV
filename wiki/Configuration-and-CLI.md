@@ -35,6 +35,8 @@ python main.py --help
 
 Use `--no-gui` or `--nogui` to start a transmission from saved settings without opening the desktop window.
 
+The **Transmit > Advanced settings** restart-cycle preference is also saved here. When enabled, desktop transmissions restart all enabled outputs together after the configured number of active minutes. Headless `--no-gui` sessions use the same saved interval for TXITY and repeat it after each successful restart. The default is disabled; the default interval is 10 minutes.
+
 These options override saved settings:
 
 - `--station-name`
