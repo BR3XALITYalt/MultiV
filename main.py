@@ -266,7 +266,11 @@ def build_app() -> None:
         "DRM" if saved_mode == "DRM" else saved_mode,
     )
     tx_mode_help_var = tk.StringVar(root, "AM uses a carrier with upper and lower sidebands.")
-    tx_drm_service_label_var = tk.StringVar(root, saved_text("drm_service_label", ""))
+    tx_drm_service_label_var = tk.StringVar(root, saved_text("drm_service_label", "Name Here"))
+    tx_drm_description_mode_var = tk.StringVar(root, saved_text("drm_description_mode", "Fixed Text"))
+    if tx_drm_description_mode_var.get() not in {"Fixed Text", "Song File Name"}:
+        tx_drm_description_mode_var.set("Fixed Text")
+    tx_drm_description_text_var = tk.StringVar(root, saved_text("drm_description_text", "Description Here"))
     tx_drm_service_id_var = tk.StringVar(root, saved_text("drm_service_id", "0xB30001"))
     tx_drm_language_var = tk.StringVar(root, saved_text("drm_language", "English"))
     tx_drm_programme_type_var = tk.StringVar(root, saved_text("drm_programme_type", "No programme type"))
@@ -478,6 +482,8 @@ def build_app() -> None:
             ],
             "mode": tx_mode_var.get(),
             "drm_service_label": tx_drm_service_label_var.get(),
+            "drm_description_mode": tx_drm_description_mode_var.get(),
+            "drm_description_text": tx_drm_description_text_var.get(),
             "drm_service_id": tx_drm_service_id_var.get(),
             "drm_language": tx_drm_language_var.get(),
             "drm_programme_type": tx_drm_programme_type_var.get(),
@@ -610,7 +616,8 @@ def build_app() -> None:
 
     tx_setting_variables = (
         tx_station_name_var, tx_description_var, tx_frequency_var, tx_mode_var,
-        tx_drm_service_label_var, tx_drm_service_id_var, tx_drm_language_var,
+        tx_drm_service_label_var, tx_drm_description_mode_var, tx_drm_description_text_var,
+        tx_drm_service_id_var, tx_drm_language_var,
         tx_drm_programme_type_var, tx_drm_iso_language_var, tx_drm_iso_country_var,
         tx_drm_quality_profile_var, tx_drm_audio_codec_var, tx_drm_stereo_var,
         tx_drm_interleaving_var,
@@ -1715,6 +1722,8 @@ def build_app() -> None:
             am_bandwidth_hz=tx_am_bandwidth_var.get(),
             am_pre_emphasis=tx_am_pre_emphasis_var.get(),
             drm_service_label=tx_drm_service_label_var.get(),
+            drm_description_mode=tx_drm_description_mode_var.get(),
+            drm_description_text=tx_drm_description_text_var.get(),
             drm_service_id=tx_drm_service_id_var.get(),
             drm_language=tx_drm_language_var.get(),
             drm_programme_type=tx_drm_programme_type_var.get(),
@@ -3253,13 +3262,13 @@ def build_app() -> None:
         drm_metadata_card = make_card(advanced_container, padding=16)
         make_label(
             drm_metadata_card,
-            "JMusic DRM station preset",
+            "DRM station metadata",
             font=("Segoe UI", 15, "bold"),
             
         ).pack(anchor="w", pady=(0, 4))
         make_label(
             drm_metadata_card,
-            "Fixed station profile: Mode A, 9 kHz, 64-QAM stereo, JMusic Audio metadata. The selected audio input, RF frequency, RF power, and output destinations remain configurable.",
+            "Fixed DRM transmission profile. Station label and service description are configurable.",
             font=("Segoe UI", 9, "normal"),
             color=palette["mutedForeground"],
             
@@ -3270,9 +3279,9 @@ def build_app() -> None:
         drm_metadata_fields.pack(fill="x")
         drm_metadata_fields.grid_columnconfigure(0, weight=1, uniform="drm-metadata")
         drm_metadata_fields.grid_columnconfigure(1, weight=1, uniform="drm-metadata")
-        add_tx_entry(
+        drm_service_label_entry = add_tx_entry(
             drm_metadata_fields,
-            "Service label (optional, max 16 characters)",
+            "Service label (max 16 characters)",
             tx_drm_service_label_var,
             column=0,
             row=0,
@@ -3337,6 +3346,39 @@ def build_app() -> None:
             column=1,
             row=2,
         )
+
+        description_mode_frame = ttk.Frame(drm_metadata_fields)
+        description_mode_frame.grid(row=3, column=0, sticky="ew", padx=6, pady=6)
+        make_label(
+            description_mode_frame,
+            "Description source",
+            font=("Segoe UI", 9, "bold"),
+            color=palette["mutedForeground"],
+        ).pack(anchor="w", pady=(0, 4))
+        drm_description_mode_picker = ttk.Combobox(
+            description_mode_frame,
+            textvariable=tx_drm_description_mode_var,
+            values=("Fixed Text", "Song File Name"),
+            state="readonly",
+            height=2,
+        )
+        drm_description_mode_picker.pack(fill="x", ipady=5)
+        style_tx_combobox(drm_description_mode_picker)
+
+        description_text_frame = ttk.Frame(drm_metadata_fields)
+        description_text_frame.grid(row=3, column=1, sticky="ew", padx=6, pady=6)
+        make_label(
+            description_text_frame,
+            "Fixed description",
+            font=("Segoe UI", 9, "bold"),
+            color=palette["mutedForeground"],
+        ).pack(anchor="w", pady=(0, 4))
+        drm_description_text_entry = ttk.Entry(
+            description_text_frame,
+            textvariable=tx_drm_description_text_var,
+            font=("Segoe UI", 10),
+        )
+        drm_description_text_entry.pack(fill="x", ipady=7)
 
         make_label(
             drm_metadata_card,
@@ -3498,6 +3540,20 @@ def build_app() -> None:
 
         lock_drm_preset_controls(drm_metadata_fields)
         lock_drm_preset_controls(drm_audio_fields)
+        drm_service_label_entry.configure(state="normal")
+        drm_description_mode_picker.configure(state="readonly")
+
+        def update_drm_description_entry(*_args) -> None:
+            drm_description_text_entry.configure(
+                state=(
+                    "normal"
+                    if tx_drm_description_mode_var.get() == "Fixed Text"
+                    else "disabled"
+                )
+            )
+
+        tx_drm_description_mode_var.trace_add("write", update_drm_description_entry)
+        update_drm_description_entry()
 
         def update_drm_metadata_visibility() -> None:
             if tx_mode_var.get().strip().upper() == "DRM":
