@@ -103,6 +103,17 @@ class TransmitInterfaceRegressionTests(unittest.TestCase):
         self.assertNotIn("lock_drm_preset_controls(drm_metadata_fields)", self.source)
         self.assertIn("lock_drm_preset_controls(drm_audio_fields)", self.source)
 
+    def test_auto_cycle_restarts_all_outputs_through_the_normal_stop_start_path(self):
+        self.assertIn("tx_auto_cycle_enabled_var", self.source)
+        self.assertIn("tx_auto_cycle_minutes_var", self.source)
+        self.assertIn("auto_cycle_delay_ms(", self.source)
+        self.assertIn('live_reconfigure_state["auto_cycle_restart"] = True', self.source)
+        self.assertIn("transmitter.stop()", self.source)
+        self.assertIn("start_pending_live_reconfigure()", self.source)
+        self.assertIn('if state == "transmitting":', self.source)
+        self.assertIn('"auto_cycle_enabled": tx_auto_cycle_enabled_var.get()', self.source)
+        self.assertIn('"auto_cycle_minutes": tx_auto_cycle_minutes_var.get()', self.source)
+
     def test_topbar_has_no_txity_dropdown_button(self):
         # The station-directory context menu is allowed; only a dedicated
         # TXITY dropdown button in the top bar is prohibited.
