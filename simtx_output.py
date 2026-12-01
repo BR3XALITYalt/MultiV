@@ -6,14 +6,27 @@ changes TXITY or Icecast connection state.
 from __future__ import annotations
 
 import queue
+import socket
 import threading
 import time
 from typing import Any, Callable
 
-from simtx_api import SimTxGameConnection, SimTxSessionStatusError
+from simtx_api import (
+    SESSION_STATE_ENDED,
+    SESSION_STATE_REJECTED,
+    SimTxGameConnection,
+    SimTxProtocolError,
+    SimTxSessionStatusError,
+    decode_proto_fields,
+    decode_simtx_telemetry,
+)
 
 
 class SimTxOutputWorker:
+    PING_INTERVAL_SECONDS = 10.0
+    HEARTBEAT_TIMEOUT_SECONDS = 30.0
+    TELEMETRY_EVENT_INTERVAL_SECONDS = 1.0
+
     def __init__(
         self,
         account: Any,
@@ -99,13 +112,120 @@ class SimTxOutputWorker:
             raise
         return connection
 
+    def _read_session_frames(
+        self,
+        connection: Any,
+        reader_stop: threading.Event,
+        reader_errors: queue.Queue[BaseException],
+        pending_pings: dict[int, float],
+        ping_lock: threading.Lock,
+    ) -> None:
+        """Consume server telemetry and session state while audio is sent."""
+        last_telemetry_event_at = 0.0
+
+        while not reader_stop.is_set() and not self.stop_event.is_set():
+            try:
+                frame = connection.read_frame()
+            except (socket.timeout, TimeoutError):
+                continue
+            except Exception as exc:
+                if not reader_stop.is_set() and not self.stop_event.is_set():
+                    try:
+                        reader_errors.put_nowait(exc)
+                    except queue.Full:
+                        pass
+                return
+
+            try:
+                if frame.member_number == 17:  # TxTelemetry
+                    telemetry = decode_simtx_telemetry(frame.payload)
+                    now = time.monotonic()
+                    if now - last_telemetry_event_at >= self.TELEMETRY_EVENT_INTERVAL_SECONDS:
+                        self.events.put({
+                            "kind": "tx_simtx_telemetry",
+                            "telemetry": telemetry,
+                        })
+                        last_telemetry_event_at = now
+                elif frame.member_number == 10:  # SessionStatus
+                    fields = decode_proto_fields(frame.payload)
+                    status_values = fields.get(1, [])
+                    status = int(status_values[0][1]) if status_values else 0
+                    if status in {SESSION_STATE_REJECTED, SESSION_STATE_ENDED}:
+                        reason_values = fields.get(2, [])
+                        reason_value = reason_values[0][1] if reason_values else b""
+                        reason = (
+                            reason_value.decode("utf-8", "replace")
+                            if isinstance(reason_value, bytes)
+                            else str(reason_value)
+                        )
+                        code_values = fields.get(3, [])
+                        code = int(code_values[0][1]) if code_values else 0
+                        raise SimTxSessionStatusError(status, code, reason)
+                elif frame.member_number == 3:  # Error
+                    fields = decode_proto_fields(frame.payload)
+                    code_values = fields.get(1, [])
+                    code = int(code_values[0][1]) if code_values else 0
+                    reason_values = fields.get(2, [])
+                    reason_value = reason_values[0][1] if reason_values else b""
+                    reason = (
+                        reason_value.decode("utf-8", "replace")
+                        if isinstance(reason_value, bytes)
+                        else str(reason_value)
+                    )
+                    raise SimTxProtocolError(f"SimTX game error {code}: {reason}")
+                elif frame.member_number == 2:  # Pong
+                    fields = decode_proto_fields(frame.payload)
+                    nonce_values = fields.get(1, [])
+                    nonce = int(nonce_values[0][1]) if nonce_values else -1
+                    with ping_lock:
+                        sent_at = pending_pings.pop(nonce, None)
+                    if sent_at is not None:
+                        self.events.put({
+                            "kind": "tx_simtx_heartbeat",
+                            "round_trip_ms": max(0.0, (time.monotonic() - sent_at) * 1_000.0),
+                        })
+                # Unknown and currently unused frames are safely ignored.
+            except Exception as exc:
+                if not reader_stop.is_set() and not self.stop_event.is_set():
+                    try:
+                        reader_errors.put_nowait(exc)
+                    except queue.Full:
+                        pass
+                return
+
     def _run(self) -> None:
         import numpy as np
 
         retry = 0
         connection = None
+        reader_stop: threading.Event | None = None
+        reader_thread: threading.Thread | None = None
+        reader_errors: queue.Queue[BaseException] | None = None
+        pending_pings: dict[int, float] = {}
+        ping_lock = threading.Lock()
         next_frame_at = 0.0
         terminal_error: str | None = None
+        ping_nonce = 1
+        last_ping_at = 0.0
+
+        def stop_reader_and_connection() -> None:
+            nonlocal reader_stop, reader_thread, reader_errors, connection
+            if reader_stop is not None:
+                reader_stop.set()
+            current = connection
+            if current is not None:
+                try:
+                    current.close()
+                except Exception:
+                    pass
+            if reader_thread is not None and reader_thread is not threading.current_thread():
+                reader_thread.join(timeout=1.0)
+            reader_stop = None
+            reader_thread = None
+            reader_errors = None
+            connection = None
+            self._connection = None
+
         try:
             while not self.stop_event.is_set():
                 if connection is None:
@@ -113,6 +233,24 @@ class SimTxOutputWorker:
                         self._emit("connecting", "Connecting to SimTX...")
                         connection = self._open_session()
                         self._connection = connection
+                        reader_stop = threading.Event()
+                        reader_errors = queue.Queue(maxsize=1)
+                        reader_thread = threading.Thread(
+                            target=self._read_session_frames,
+                            args=(
+                                connection,
+                                reader_stop,
+                                reader_errors,
+                                pending_pings,
+                                ping_lock,
+                            ),
+                            daemon=True,
+                            name="simtx-session-reader",
+                        )
+                        reader_thread.start()
+                        pending_pings.clear()
+                        ping_nonce = 1
+                        last_ping_at = time.monotonic()
                         retry = 0
                         self._emit("connected", "SimTX transmitter admitted.")
                         if self.on_activity is not None:
@@ -124,6 +262,7 @@ class SimTxOutputWorker:
                         terminal_error = f"Invalid SimTX output settings: {exc}"
                         break
                     except Exception as exc:
+                        stop_reader_and_connection()
                         retry += 1
                         delay = min(15.0, float(2 ** min(retry - 1, 4)))
                         self._emit("reconnecting", f"SimTX connection failed: {exc}. Retrying in {delay:.0f} seconds.")
@@ -131,10 +270,40 @@ class SimTxOutputWorker:
                         continue
 
                 try:
-                    frame = self.audio_queue.get(timeout=0.25)
-                except queue.Empty:
-                    continue
-                try:
+                    if reader_errors is not None:
+                        try:
+                            read_error = reader_errors.get_nowait()
+                        except queue.Empty:
+                            read_error = None
+                        if read_error is not None:
+                            raise read_error
+
+                    try:
+                        frame = self.audio_queue.get(timeout=0.25)
+                    except queue.Empty:
+                        frame = None
+
+                    now = time.monotonic()
+                    if now - last_ping_at >= self.PING_INTERVAL_SECONDS:
+                        with ping_lock:
+                            pending_pings[ping_nonce] = now
+                            expired = [
+                                nonce for nonce, sent_at in pending_pings.items()
+                                if now - sent_at > self.HEARTBEAT_TIMEOUT_SECONDS
+                            ]
+                        if expired:
+                            raise TimeoutError("SimTX did not answer a protocol heartbeat within 30 seconds.")
+                        try:
+                            connection.send_ping(ping_nonce)
+                        except Exception:
+                            with ping_lock:
+                                pending_pings.pop(ping_nonce, None)
+                            raise
+                        ping_nonce = (ping_nonce + 1) & 0x7FFFFFFFFFFFFFFF
+                        last_ping_at = now
+
+                    if frame is None:
+                        continue
                     if len(frame) % 4:
                         raise ValueError("SimTX received an audio frame with an invalid Float32 byte length.")
                     samples = np.frombuffer(frame, dtype="<f4")
@@ -147,21 +316,22 @@ class SimTxOutputWorker:
                     connection.send_audio_samples(samples)
                     sent_at = time.monotonic()
                     next_frame_at = max(next_frame_at, sent_at) + frame_duration
+                except SimTxSessionStatusError as exc:
+                    terminal_error = str(exc)
+                    stop_reader_and_connection()
+                    break
+                except SimTxProtocolError as exc:
+                    terminal_error = str(exc)
+                    stop_reader_and_connection()
+                    break
                 except Exception as exc:
                     self._emit("reconnecting", f"SimTX audio session was interrupted: {exc}")
-                    try:
-                        connection.close()
-                    except Exception:
-                        pass
-                    connection = None
-                    self._connection = None
+                    stop_reader_and_connection()
+                    retry += 1
+                    delay = min(15.0, float(2 ** min(retry - 1, 4)))
+                    self.stop_event.wait(delay)
         finally:
-            if connection is not None:
-                try:
-                    connection.close()
-                except Exception:
-                    pass
-            self._connection = None
+            stop_reader_and_connection()
             if terminal_error:
                 self._emit("rejected", terminal_error)
             else:
