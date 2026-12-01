@@ -496,17 +496,17 @@ jobs:
           )
           assets = json.loads(result.stdout).get("assets", [])
           pattern = re.compile(
-              r"^MultiV-(?:windows-x86_64|linux-x86_64)-([0-9]+)\.(?:exe|AppImage)(?:\.sha256)?$"
+              r"^MultiV-(?:windows-x86_64|linux-x86_64)-([0-9]+)-a([0-9]+)\.(?:exe|AppImage)(?:\.sha256)?$"
           )
-          build_numbers = sorted(
-              {int(match.group(1)) for item in assets
+          build_attempts = sorted(
+              {(int(match.group(1)), int(match.group(2))) for item in assets
                if (match := pattern.fullmatch(item["name"]))},
               reverse=True,
           )
-          keep = set(build_numbers[:5])
+          keep = set(build_attempts[:5])
           for item in assets:
               match = pattern.fullmatch(item["name"])
-              if match and int(match.group(1)) not in keep:
+              if match and (int(match.group(1)), int(match.group(2))) not in keep:
                   subprocess.run(
                       ["gh", "release", "delete-asset", "rolling", item["name"],
                        "--repo", repository, "--yes"],
