@@ -275,11 +275,11 @@ def build_app() -> None:
     tx_drm_description_text_var = tk.StringVar(root, saved_text("drm_description_text", "Description Here"))
     if not tx_drm_description_text_var.get().strip():
         tx_drm_description_text_var.set("Description Here")
-    tx_drm_service_id_var = tk.StringVar(root, saved_text("drm_service_id", "0xB30001"))
+    tx_drm_service_id_var = tk.StringVar(root, saved_text("drm_service_id", "0x00704A"))
     tx_drm_language_var = tk.StringVar(root, saved_text("drm_language", "English"))
-    tx_drm_programme_type_var = tk.StringVar(root, saved_text("drm_programme_type", "No programme type"))
-    tx_drm_iso_language_var = tk.StringVar(root, saved_text("drm_iso_language", ""))
-    tx_drm_iso_country_var = tk.StringVar(root, saved_text("drm_iso_country", ""))
+    tx_drm_programme_type_var = tk.StringVar(root, saved_text("drm_programme_type", "Pop Music"))
+    tx_drm_iso_language_var = tk.StringVar(root, saved_text("drm_iso_language", "eng"))
+    tx_drm_iso_country_var = tk.StringVar(root, saved_text("drm_iso_country", "vn"))
     saved_drm_quality_profile = saved_text(
         "drm_quality_profile",
         DRM_QUALITY_PROFILES[0],
@@ -3272,7 +3272,7 @@ def build_app() -> None:
         ).pack(anchor="w", pady=(0, 4))
         make_label(
             drm_metadata_card,
-            "Fixed DRM transmission profile. Station label and service description are configurable.",
+            "DRM service identity and description are configurable. The modulation profile remains fixed.",
             font=("Segoe UI", 9, "normal"),
             color=palette["mutedForeground"],
             
@@ -3542,7 +3542,6 @@ def build_app() -> None:
                     pass
                 lock_drm_preset_controls(child)
 
-        lock_drm_preset_controls(drm_metadata_fields)
         lock_drm_preset_controls(drm_audio_fields)
         drm_service_label_entry.configure(state="normal")
         drm_description_mode_picker.configure(state="readonly")
