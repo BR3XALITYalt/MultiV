@@ -188,25 +188,59 @@ def check_for_update() -> UpdateInfo | None:
     assets = release.get("assets")
     if not isinstance(assets, list):
         raise RuntimeError("The rolling release has no application assets.")
-    manifest_asset = next(
-        (
-            asset for asset in assets
-            if isinstance(asset, dict) and asset.get("name") == "multiv-update.json"
-        ),
-        None,
-    )
-    if manifest_asset is None:
-        raise RuntimeError("The rolling release does not contain its update manifest.")
+    stable_manifest_asset = None
+    immutable_manifests: list[tuple[int, int, dict[str, Any]]] = []
+    for asset in assets:
+        if not isinstance(asset, dict):
+            continue
+        name = str(asset.get("name") or "")
+        if name == "multiv-update.json":
+            stable_manifest_asset = asset
+            continue
+        match = re.fullmatch(r"multiv-update-([0-9]+)-a([0-9]+)\\.json", name)
+        if match:
+            immutable_manifests.append(
+                (int(match.group(1)), int(match.group(2)), asset)
+            )
+
+    if immutable_manifests:
+        manifest_build, manifest_attempt, manifest_asset = max(
+            immutable_manifests, key=lambda item: (item[0], item[1])
+        )
+        immutable_manifest_name = str(manifest_asset.get("name") or "")
+        expected_manifest_url = (
+            f"https://github.com/{GITHUB_REPOSITORY}/releases/download/"
+            f"{ROLLING_TAG}/{immutable_manifest_name}"
+        )
+        immutable_manifest = True
+    else:
+        manifest_asset = stable_manifest_asset
+        if manifest_asset is None:
+            raise RuntimeError("The rolling release does not contain its update manifest.")
+        manifest_build = manifest_attempt = 0
+        immutable_manifest_name = "multiv-update.json"
+        expected_manifest_url = (
+            f"https://github.com/{GITHUB_REPOSITORY}/releases/download/"
+            f"{ROLLING_TAG}/multiv-update.json"
+        )
+        immutable_manifest = False
 
     manifest_url = str(manifest_asset.get("browser_download_url") or "")
-    expected_manifest_url = (
-        f"https://github.com/{GITHUB_REPOSITORY}/releases/download/"
-        f"{ROLLING_TAG}/multiv-update.json"
-    )
     if manifest_url != expected_manifest_url:
         raise RuntimeError("The rolling release contains an unexpected manifest URL.")
 
     manifest = _request_json(manifest_url)
+    if immutable_manifest:
+        try:
+            actual_identity = (
+                int(manifest["build_number"]),
+                int(manifest.get("run_attempt", 1)),
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise RuntimeError("The rolling release contains invalid immutable manifest metadata.") from exc
+        if actual_identity != (manifest_build, manifest_attempt):
+            raise RuntimeError("The immutable update manifest does not match its release asset name.")
+
     return parse_update_manifest(
         manifest,
         key=key,
