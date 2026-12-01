@@ -21,7 +21,7 @@ permissions:
 
 concurrency:
   group: multiv-release
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   prepare:
@@ -402,6 +402,7 @@ jobs:
           import hashlib
           import json
           import os
+          import shutil
           from pathlib import Path
 
           build = int(os.environ["APP_BUILD_NUMBER"])
@@ -415,14 +416,28 @@ jobs:
               path = Path("release-out") / filename
               if not path.is_file():
                   raise SystemExit(f"Missing platform build: {path}")
+              immutable_filename = f"MultiV-{platform}-{build}{path.suffix}"
+              immutable_path = Path("release-out") / immutable_filename
+              shutil.copy2(path, immutable_path)
+
               digest = hashlib.sha256(path.read_bytes()).hexdigest()
+              stable_url = f"https://github.com/{repository}/releases/download/rolling/{filename}"
+              immutable_url = f"https://github.com/{repository}/releases/download/rolling/{immutable_filename}"
               assets[platform] = {
+                  # Stable aliases keep older installed clients compatible.
                   "filename": filename,
-                  "url": f"https://github.com/{repository}/releases/download/rolling/{filename}",
+                  "url": stable_url,
                   "sha256": digest,
                   "size": path.stat().st_size,
+                  # New clients use this build-specific, never-overwritten asset.
+                  "immutable_filename": immutable_filename,
+                  "immutable_url": immutable_url,
+                  "immutable_sha256": digest,
               }
               Path(str(path) + ".sha256").write_text(f"{digest}  {filename}\n", encoding="ascii")
+              Path(str(immutable_path) + ".sha256").write_text(
+                  f"{digest}  {immutable_filename}\n", encoding="ascii"
+              )
           manifest = {
               "channel": "rolling",
               "version": os.environ["APP_VERSION"],
@@ -450,20 +465,50 @@ jobs:
             # Target the current default branch only when the release is first created.
             gh release create rolling --repo "$REPOSITORY" --title "$title" --notes "$notes" --prerelease --target main
           fi
+          windows_versioned="release-out/MultiV-windows-x86_64-$BUILD_NUMBER.exe"
+          linux_versioned="release-out/MultiV-linux-x86_64-$BUILD_NUMBER.AppImage"
           gh release upload rolling --repo "$REPOSITORY" \
+            "$windows_versioned" "$windows_versioned.sha256" \
+            "$linux_versioned" "$linux_versioned.sha256" \
             release-out/MultiV-windows-x86_64.exe \
             release-out/MultiV-windows-x86_64.exe.sha256 \
             release-out/MultiV-linux-x86_64.AppImage \
             release-out/MultiV-linux-x86_64.AppImage.sha256 --clobber
+          # Publish the manifest only after every package URL is available.
           gh release upload rolling --repo "$REPOSITORY" release-out/multiv-update.json --clobber
 
-          # Remove legacy numbered packages after replacing the stable rolling assets.
-          gh release view rolling --repo "$REPOSITORY" --json assets --jq '.assets[].name' |
-          while IFS= read -r asset; do
-            if [[ "$asset" =~ ^MultiV-(windows-x86_64|linux-x86_64)-[0-9]+\.(exe|AppImage)(\.sha256)?$ ]]; then
-              gh release delete-asset rolling "$asset" --repo "$REPOSITORY" --yes
-            fi
-          done
+          # Keep five immutable builds so clients finishing an in-flight download
+          # are not affected by later rolling releases.
+          python - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+
+          repository = os.environ["REPOSITORY"]
+          result = subprocess.run(
+              ["gh", "release", "view", "rolling", "--repo", repository, "--json", "assets"],
+              check=True, capture_output=True, text=True,
+          )
+          assets = json.loads(result.stdout).get("assets", [])
+          pattern = re.compile(
+              r"^MultiV-(?:windows-x86_64|linux-x86_64)-([0-9]+)\.(?:exe|AppImage)(?:\.sha256)?$"
+          )
+          build_numbers = sorted(
+              {int(match.group(1)) for item in assets
+               if (match := pattern.fullmatch(item["name"]))},
+              reverse=True,
+          )
+          keep = set(build_numbers[:5])
+          for item in assets:
+              match = pattern.fullmatch(item["name"])
+              if match and int(match.group(1)) not in keep:
+                  subprocess.run(
+                      ["gh", "release", "delete-asset", "rolling", item["name"],
+                       "--repo", repository, "--yes"],
+                      check=True,
+                  )
+          PY
 
       - name: Publish numbered release
         if: needs.prepare.outputs.release_version != ''
