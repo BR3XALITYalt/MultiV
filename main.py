@@ -3534,7 +3534,7 @@ def build_app() -> None:
         ).pack(anchor="w", padx=6, pady=(4, 0))
 
         def lock_drm_preset_controls(widget: Any) -> None:
-            """Prevent edits to fields overridden by the fixed JMusic station profile."""
+            """Prevent edits to fields controlled by the fixed DRM profile."""
             for child in widget.winfo_children():
                 try:
                     child.configure(state="disabled")
