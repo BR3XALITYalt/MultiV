@@ -110,6 +110,15 @@ class SimTxProtobufTests(unittest.TestCase):
         self.assertEqual(fields[1][0][1], 99)
         self.assertEqual(fields[2][0][1], 1_793_000_000_000)
 
+    def test_ping_payload_rejects_non_integer_or_out_of_range_values(self) -> None:
+        for nonce in (True, -1, 1.5, "12", 0x1_0000_0000_0000_0000):
+            with self.subTest(nonce=nonce), self.assertRaises(ValueError):
+                build_ping_payload(nonce)  # type: ignore[arg-type]
+
+        for timestamp in (True, -1, 1.5, "12", 0x1_0000_0000_0000_0000):
+            with self.subTest(timestamp=timestamp), self.assertRaises(ValueError):
+                build_ping_payload(1, timestamp)  # type: ignore[arg-type]
+
     def test_game_connection_send_ping_writes_a_ping_frame(self) -> None:
         from simtx_api import SimTxGameConnection
 
