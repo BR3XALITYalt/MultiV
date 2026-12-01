@@ -4006,6 +4006,14 @@ def build_app() -> None:
             color=palette["mutedForeground"],
             wraplength=860,
         ).pack(anchor="w", pady=(0, 8))
+        def update_auto_cycle_controls() -> None:
+            # The callback is registered before the spinbox is constructed, but
+            # it is only invoked after the widget exists.
+            auto_cycle_minutes_spinbox.configure(
+                state="normal" if tx_auto_cycle_enabled_var.get() else "disabled"
+            )
+            update_auto_cycle_schedule()
+
         auto_cycle_toggle = ttk.Checkbutton(
             auto_cycle_card,
             text="Automatically restart active transmissions",
@@ -4040,12 +4048,6 @@ def build_app() -> None:
             font=("Segoe UI", 9, "normal"),
             color=palette["mutedForeground"],
         ).pack(side="left", padx=(8, 0))
-
-        def update_auto_cycle_controls() -> None:
-            auto_cycle_minutes_spinbox.configure(
-                state="normal" if tx_auto_cycle_enabled_var.get() else "disabled"
-            )
-            update_auto_cycle_schedule()
 
         update_auto_cycle_controls()
         make_label(
