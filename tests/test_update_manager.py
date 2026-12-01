@@ -7,6 +7,7 @@ from update_manager import (
     _expected_filename,
     _expected_versioned_filename,
     _schedule_windows_update,
+    check_for_update,
     is_packaged,
     parse_update_manifest,
     platform_key,
@@ -119,6 +120,73 @@ class UpdateManagerTests(unittest.TestCase):
             parse_update_manifest(
                 manifest, key="linux-x86_64", current_build=40
             )
+
+    def test_check_for_update_prefers_the_latest_immutable_manifest(self):
+        manifest = self.manifest()
+        manifest["run_attempt"] = 2
+        asset = manifest["assets"]["linux-x86_64"]
+        asset["immutable_filename"] = "MultiV-linux-x86_64-42-a2.AppImage"
+        asset["immutable_url"] = (
+            "https://github.com/BR3XALITYalt/MultiV/releases/download/rolling/"
+            "MultiV-linux-x86_64-42-a2.AppImage"
+        )
+        asset["immutable_sha256"] = "c" * 64
+        stable_manifest_url = (
+            "https://github.com/BR3XALITYalt/MultiV/releases/download/rolling/"
+            "multiv-update.json"
+        )
+        latest_manifest_url = (
+            "https://github.com/BR3XALITYalt/MultiV/releases/download/rolling/"
+            "multiv-update-42-a2.json"
+        )
+        release = {
+            "draft": False,
+            "prerelease": True,
+            "html_url": "https://github.com/BR3XALITYalt/MultiV/releases/tag/rolling",
+            "assets": [
+                {"name": "multiv-update.json", "browser_download_url": stable_manifest_url},
+                {"name": "multiv-update-42-a1.json",
+                 "browser_download_url": latest_manifest_url.replace("42-a2", "42-a1")},
+                {"name": "multiv-update-42-a2.json",
+                 "browser_download_url": latest_manifest_url},
+            ],
+        }
+
+        with (
+            mock.patch("update_manager.is_packaged", return_value=True),
+            mock.patch("update_manager.platform_key", return_value="linux-x86_64"),
+            mock.patch("update_manager._request_json", side_effect=[release, manifest]) as request,
+        ):
+            update = check_for_update()
+
+        self.assertEqual(request.call_args_list[1].args[0], latest_manifest_url)
+        self.assertEqual(update.filename, "MultiV-linux-x86_64-42-a2.AppImage")
+        self.assertEqual(update.sha256, "c" * 64)
+
+    def test_check_for_update_falls_back_to_legacy_manifest(self):
+        manifest = self.manifest()
+        stable_manifest_url = (
+            "https://github.com/BR3XALITYalt/MultiV/releases/download/rolling/"
+            "multiv-update.json"
+        )
+        release = {
+            "draft": False,
+            "prerelease": True,
+            "html_url": "https://github.com/BR3XALITYalt/MultiV/releases/tag/rolling",
+            "assets": [
+                {"name": "multiv-update.json", "browser_download_url": stable_manifest_url},
+            ],
+        }
+
+        with (
+            mock.patch("update_manager.is_packaged", return_value=True),
+            mock.patch("update_manager.platform_key", return_value="linux-x86_64"),
+            mock.patch("update_manager._request_json", side_effect=[release, manifest]) as request,
+        ):
+            update = check_for_update()
+
+        self.assertEqual(request.call_args_list[1].args[0], stable_manifest_url)
+        self.assertEqual(update.filename, "MultiV-linux-x86_64.AppImage")
 
     def test_same_or_older_build_is_not_an_update(self):
         self.assertIsNone(
