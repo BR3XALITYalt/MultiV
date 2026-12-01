@@ -958,8 +958,8 @@ class TxityTransmitter:
         if selected_simtx_enabled:
             if self.simtx_account is None or not self.simtx_account.connected:
                 raise ValueError("Sign in to SimTX before enabling its output.")
-            if selected_mode in {"CW", "DRM", "RADE"} or str(config.get("mode") or "").upper() == "CW":
-                raise ValueError("SimTX audio output requires a standard audio mode; CW, DRM, and RADE are not supported by this output.")
+            if selected_mode in {"CW", "RADE"} or str(config.get("mode") or "").upper() == "CW":
+                raise ValueError("SimTX audio output does not support CW or RADE. DRM uses the DecDRM real-IF audio stream.")
             for key in ("server_id", "station_id", "frequency_hz"):
                 if not selected_simtx_settings.get(key):
                     raise ValueError(f"Choose a SimTX {key.replace('_', ' ')}.")
