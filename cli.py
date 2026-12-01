@@ -22,6 +22,7 @@ from service_stop import (
     hide_service_console,
     stop_nssm_parent_process,
 )
+from transmission_cycle import AUTO_CYCLE_MINUTES_DEFAULT, auto_cycle_delay_ms
 from transmitter import (
     SUPPORTED_MODES,
     apply_nfm_transport,
@@ -369,6 +370,18 @@ def build_headless_plan(
         if args.loop is not None
         else _setting_bool(settings, "playlist_loop", False)
     )
+    auto_cycle_enabled = _setting_bool(settings, "auto_cycle_enabled", False)
+    auto_cycle_interval_ms = (
+        auto_cycle_delay_ms(
+            _setting_text(
+                settings,
+                "auto_cycle_minutes",
+                str(AUTO_CYCLE_MINUTES_DEFAULT),
+            )
+        )
+        if auto_cycle_enabled
+        else 0
+    )
 
     selected_frequency = (
         args.frequency
@@ -440,6 +453,8 @@ def build_headless_plan(
         "playlist_files": playlist_files if audio_source == "playlist" else [],
         "playlist_shuffle": playlist_shuffle,
         "playlist_loop": playlist_loop,
+        "auto_cycle_enabled": auto_cycle_enabled,
+        "auto_cycle_interval_ms": auto_cycle_interval_ms,
     }
 
 
@@ -502,10 +517,20 @@ def _handle_event(
         status = str(event.get("state") or "")
         logger.info("%s", safe_error_text(str(event.get("text") or status), 400))
         if status == "starting":
+            state["auto_cycle_deadline"] = None
             state["negative_reason"] = None
             state["negative_count"] = 0
             state["ptt_confirmed"] = False
+        elif status == "transmitting":
+            interval_ms = int(plan.get("auto_cycle_interval_ms") or 0)
+            if plan.get("auto_cycle_enabled") and interval_ms > 0:
+                state["auto_cycle_deadline"] = time.monotonic() + interval_ms / 1_000.0
+                logger.info(
+                    "Automatic transmission restart scheduled in %d minutes.",
+                    interval_ms // 60_000,
+                )
         elif status == "stopped":
+            state["auto_cycle_deadline"] = None
             if state.get("retry_pending"):
                 candidate_index = int(state["retry_candidate_index"])
                 candidates = plan["frequency_candidates"]
@@ -542,7 +567,27 @@ def _handle_event(
                     )
                     state["exit_code"] = 1
                     shutdown_event.set()
+            elif state.get("auto_cycle_restart_pending") and not shutdown_event.is_set():
+                state["auto_cycle_restart_pending"] = False
+                logger.info("Restarting the TXITY transmission with the saved settings.")
+                try:
+                    transmitter.start(
+                        plan["config"],
+                        input_device=plan["input_device"],
+                        audio_source=plan["audio_source"],
+                        playlist_files=plan["playlist_files"],
+                        playlist_shuffle=plan["playlist_shuffle"],
+                        playlist_loop=plan["playlist_loop"],
+                    )
+                except Exception as exc:
+                    logger.error(
+                        "Could not restart the scheduled TXITY transmission: %s",
+                        safe_error_text(str(exc), 800),
+                    )
+                    state["exit_code"] = 1
+                    shutdown_event.set()
             else:
+                state["auto_cycle_restart_pending"] = False
                 shutdown_event.set()
     elif kind == "tx_log":
         logger.info("%s", safe_error_text(str(event.get("text") or ""), 800))
@@ -815,6 +860,8 @@ def run_headless(
             "frequency_index": 0,
             "retry_pending": False,
             "retry_candidate_index": 0,
+            "auto_cycle_deadline": None,
+            "auto_cycle_restart_pending": False,
         }
 
         try:
@@ -872,6 +919,20 @@ def run_headless(
             logger.info("Transmission started. Press Ctrl+C to stop.")
 
             while not shutdown_event.is_set():
+                deadline = state.get("auto_cycle_deadline")
+                if (
+                    plan.get("auto_cycle_enabled")
+                    and deadline is not None
+                    and time.monotonic() >= float(deadline)
+                ):
+                    state["auto_cycle_deadline"] = None
+                    if transmitter.is_busy:
+                        state["auto_cycle_restart_pending"] = True
+                        logger.info(
+                            "Automatic restart interval reached. Stopping TXITY before restarting it."
+                        )
+                        transmitter.stop()
+
                 try:
                     event = client.events.get(timeout=0.5)
                 except queue.Empty:
