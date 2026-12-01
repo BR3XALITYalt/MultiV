@@ -75,22 +75,27 @@ class UpdateManagerTests(unittest.TestCase):
     def test_versioned_filename_includes_build_number(self):
         self.assertEqual(
             _expected_versioned_filename("windows-x86_64", 123),
-            "MultiV-windows-x86_64-123.exe",
+            "MultiV-windows-x86_64-123-a1.exe",
         )
         self.assertEqual(
             _expected_versioned_filename("linux-x86_64", 123),
-            "MultiV-linux-x86_64-123.AppImage",
+            "MultiV-linux-x86_64-123-a1.AppImage",
+        )
+        self.assertEqual(
+            _expected_versioned_filename("linux-x86_64", 123, 2),
+            "MultiV-linux-x86_64-123-a2.AppImage",
         )
 
     def test_uses_immutable_package_url_when_manifest_provides_one(self):
         manifest = self.manifest()
         asset = manifest["assets"]["linux-x86_64"]
-        asset["immutable_filename"] = "MultiV-linux-x86_64-42.AppImage"
+        asset["immutable_filename"] = "MultiV-linux-x86_64-42-a1.AppImage"
         asset["immutable_url"] = (
             "https://github.com/BR3XALITYalt/MultiV/releases/download/rolling/"
             "MultiV-linux-x86_64-42.AppImage"
         )
         asset["immutable_sha256"] = "c" * 64
+        manifest["run_attempt"] = 1
 
         update = parse_update_manifest(
             manifest, key="linux-x86_64", current_build=41
@@ -103,7 +108,7 @@ class UpdateManagerTests(unittest.TestCase):
     def test_rejects_an_immutable_package_from_another_build(self):
         manifest = self.manifest()
         asset = manifest["assets"]["linux-x86_64"]
-        asset["immutable_filename"] = "MultiV-linux-x86_64-41.AppImage"
+        asset["immutable_filename"] = "MultiV-linux-x86_64-41-a1.AppImage"
         asset["immutable_url"] = (
             "https://github.com/BR3XALITYalt/MultiV/releases/download/rolling/"
             "MultiV-linux-x86_64-41.AppImage"
