@@ -101,7 +101,7 @@ class UpdateManagerTests(unittest.TestCase):
             manifest, key="linux-x86_64", current_build=41
         )
 
-        self.assertEqual(update.filename, "MultiV-linux-x86_64-42.AppImage")
+        self.assertEqual(update.filename, "MultiV-linux-x86_64-42-a1.AppImage")
         self.assertEqual(update.download_url, asset["immutable_url"])
         self.assertEqual(update.sha256, "c" * 64)
 
