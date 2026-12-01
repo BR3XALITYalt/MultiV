@@ -92,7 +92,7 @@ class UpdateManagerTests(unittest.TestCase):
         asset["immutable_filename"] = "MultiV-linux-x86_64-42-a1.AppImage"
         asset["immutable_url"] = (
             "https://github.com/BR3XALITYalt/MultiV/releases/download/rolling/"
-            "MultiV-linux-x86_64-42.AppImage"
+            "MultiV-linux-x86_64-42-a1.AppImage"
         )
         asset["immutable_sha256"] = "c" * 64
         manifest["run_attempt"] = 1
@@ -111,7 +111,7 @@ class UpdateManagerTests(unittest.TestCase):
         asset["immutable_filename"] = "MultiV-linux-x86_64-41-a1.AppImage"
         asset["immutable_url"] = (
             "https://github.com/BR3XALITYalt/MultiV/releases/download/rolling/"
-            "MultiV-linux-x86_64-41.AppImage"
+            "MultiV-linux-x86_64-41-a1.AppImage"
         )
         asset["immutable_sha256"] = "c" * 64
 
