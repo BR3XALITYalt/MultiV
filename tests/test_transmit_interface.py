@@ -114,6 +114,15 @@ class TransmitInterfaceRegressionTests(unittest.TestCase):
         self.assertIn('"auto_cycle_enabled": tx_auto_cycle_enabled_var.get()', self.source)
         self.assertIn('"auto_cycle_minutes": tx_auto_cycle_minutes_var.get()', self.source)
 
+    def test_simtx_live_telemetry_is_rendered_in_the_output_card(self):
+        self.assertIn('simtx_telemetry_status_var = tk.StringVar(root, "")', self.source)
+        self.assertIn('variable=simtx_telemetry_status_var', self.source)
+        self.assertIn('elif kind == "tx_simtx_telemetry":', self.source)
+        self.assertIn('telemetry.get("forward_power_watts"', self.source)
+        self.assertIn('telemetry.get("vswr"', self.source)
+        self.assertIn('telemetry.get("buffer_seconds"', self.source)
+        self.assertIn('telemetry.get("finals_temperature_c"', self.source)
+
     def test_topbar_has_no_txity_dropdown_button(self):
         # The station-directory context menu is allowed; only a dedicated
         # TXITY dropdown button in the top bar is prohibited.
