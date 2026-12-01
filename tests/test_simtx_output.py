@@ -6,7 +6,13 @@ import time
 import unittest
 from types import SimpleNamespace
 
-from simtx_api import SimTxSessionStatusError
+from simtx_api import (
+    SimTxFrame,
+    SimTxSessionStatusError,
+    proto_bytes,
+    proto_fixed32,
+    proto_varint,
+)
 from simtx_output import SimTxOutputWorker
 
 
@@ -16,6 +22,8 @@ class FakeConnection:
         self.frames = []
         self.closed = False
         self.accepted = False
+        self.incoming_frames: queue.Queue[SimTxFrame] = queue.Queue()
+        self.pings: list[int] = []
 
     def send_transmitter_start(self, **settings) -> None:
         self.start_settings = settings
@@ -25,6 +33,18 @@ class FakeConnection:
 
     def send_audio_samples(self, samples) -> None:
         self.frames.append(tuple(float(value) for value in samples))
+
+    def read_frame(self) -> SimTxFrame:
+        while not self.closed:
+            try:
+                return self.incoming_frames.get(timeout=0.1)
+            except queue.Empty:
+                continue
+        raise ConnectionError("Fake SimTX connection closed.")
+
+    def send_ping(self, nonce: int) -> int:
+        self.pings.append(int(nonce))
+        return int(time.time() * 1_000)
 
     def close(self) -> None:
         self.closed = True
@@ -93,6 +113,90 @@ class SimTxOutputWorkerTests(unittest.TestCase):
         while not events.empty():
             kinds.append(events.get_nowait()["kind"])
         self.assertIn("tx_simtx_state", kinds)
+
+    def test_reads_and_emits_live_transmitter_telemetry(self) -> None:
+        account = FakeAccount()
+        events: queue.Queue[dict] = queue.Queue()
+        connection = FakeConnection()
+        telemetry = b"".join((
+            proto_fixed32(5, 98.0),
+            proto_fixed32(8, 1.3),
+            proto_fixed32(13, 0.25),
+            proto_fixed32(14, 45.0),
+        ))
+        connection.incoming_frames.put(SimTxFrame(17, telemetry))
+        worker = SimTxOutputWorker(
+            account,
+            {
+                "server_id": "argon",
+                "station_id": "station-uuid",
+                "frequency_hz": 14_230_000.0,
+            },
+            queue.Queue(),
+            events,
+            threading.Event(),
+            connection_factory=lambda server, ticket: connection,
+        )
+        worker.start()
+
+        received = None
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and received is None:
+            try:
+                event = events.get(timeout=0.05)
+            except queue.Empty:
+                continue
+            if event["kind"] == "tx_simtx_telemetry":
+                received = event["telemetry"]
+
+        worker.stop()
+
+        self.assertIsNotNone(received)
+        self.assertEqual(received["forward_power_watts"], 98.0)
+        self.assertAlmostEqual(received["vswr"], 1.3, places=5)
+        self.assertEqual(received["buffer_seconds"], 0.25)
+        self.assertEqual(received["finals_temperature_c"], 45.0)
+        self.assertTrue(connection.closed)
+
+    def test_server_ended_session_is_terminal_and_not_retried(self) -> None:
+        account = FakeAccount()
+        events: queue.Queue[dict] = queue.Queue()
+        connection = FakeConnection()
+        ended = b"".join((
+            proto_varint(1, 3),
+            proto_bytes(2, "Station was removed."),
+            proto_varint(3, 17),
+        ))
+        connection.incoming_frames.put(SimTxFrame(10, ended))
+        worker = SimTxOutputWorker(
+            account,
+            {
+                "server_id": "argon",
+                "station_id": "station-uuid",
+                "frequency_hz": 14_230_000.0,
+            },
+            queue.Queue(),
+            events,
+            threading.Event(),
+            connection_factory=lambda server, ticket: connection,
+        )
+        worker.start()
+
+        states = []
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and "rejected" not in states:
+            try:
+                event = events.get(timeout=0.05)
+            except queue.Empty:
+                continue
+            if event["kind"] == "tx_simtx_state":
+                states.append(event["state"])
+
+        worker.stop()
+
+        self.assertIn("rejected", states)
+        self.assertEqual(len(account.ticket_requests), 1)
+        self.assertTrue(connection.closed)
 
     def test_rejected_session_stops_retrying_and_reports_code(self) -> None:
         class RejectingConnection(FakeConnection):
