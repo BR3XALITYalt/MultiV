@@ -123,6 +123,16 @@ class TransmitInterfaceRegressionTests(unittest.TestCase):
         self.assertIn('telemetry.get("buffer_seconds"', self.source)
         self.assertIn('telemetry.get("finals_temperature_c"', self.source)
 
+    def test_simtx_telemetry_is_cleared_on_disconnect_and_account_errors(self):
+        for event_name in (
+            "simtx_signed_out",
+            "simtx_cancelled",
+            "simtx_error",
+        ):
+            self.assertIn(f'elif kind == "{event_name}":', self.source)
+        self.assertIn('simtx_telemetry_status_var.set("")', self.source)
+        self.assertIn('simtx_output_status_var.set("Not connected")', self.source)
+
     def test_topbar_has_no_txity_dropdown_button(self):
         # The station-directory context menu is allowed; only a dedicated
         # TXITY dropdown button in the top bar is prohibited.
