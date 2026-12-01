@@ -99,6 +99,10 @@ class TransmitInterfaceRegressionTests(unittest.TestCase):
         self.assertNotIn("drm_metadata_slot", self.source)
 
 
+    def test_drm_metadata_identity_fields_are_not_locked(self):
+        self.assertNotIn("lock_drm_preset_controls(drm_metadata_fields)", self.source)
+        self.assertIn("lock_drm_preset_controls(drm_audio_fields)", self.source)
+
     def test_topbar_has_no_txity_dropdown_button(self):
         # The station-directory context menu is allowed; only a dedicated
         # TXITY dropdown button in the top bar is prohibited.
