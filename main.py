@@ -1140,6 +1140,7 @@ def build_app() -> None:
         live_reconfigure_state["active_request"] = None
         live_reconfigure_state["stopping"] = False
         live_reconfigure_state["cancelled"] = False
+        live_reconfigure_state["auto_cycle_restart"] = False
         transmitter.stop(wait=0.5)
         client.set_discord_auth(None, None)
         client.disconnect()
@@ -2136,6 +2137,7 @@ def build_app() -> None:
             auto_cycle_state["after_id"] = None
 
     def begin_auto_cycle_restart() -> None:
+        nonlocal frequency_retry_context
         auto_cycle_state["after_id"] = None
         if (
             not tx_auto_cycle_enabled_var.get()
@@ -3976,6 +3978,70 @@ def build_app() -> None:
             pady=8,
         )
         advanced_toggle.pack(anchor="w", pady=(0, 10))
+
+        auto_cycle_card = make_card(advanced_container, padding=16)
+        auto_cycle_card.pack(fill="x", pady=(0, 12))
+        make_label(
+            auto_cycle_card,
+            "Transmission restart cycle",
+            font=("Segoe UI", 15, "bold"),
+        ).pack(anchor="w", pady=(0, 5))
+        make_label(
+            auto_cycle_card,
+            "Restart all enabled outputs together on a repeating timer. The stream pauses briefly while each output reconnects.",
+            font=("Segoe UI", 9, "normal"),
+            color=palette["mutedForeground"],
+            wraplength=860,
+        ).pack(anchor="w", pady=(0, 8))
+        auto_cycle_toggle = ttk.Checkbutton(
+            auto_cycle_card,
+            text="Automatically restart active transmissions",
+            variable=tx_auto_cycle_enabled_var,
+            cursor="hand2",
+            takefocus=True,
+            command=update_auto_cycle_controls,
+        )
+        auto_cycle_toggle.pack(anchor="w", padx=6, pady=(0, 8))
+
+        auto_cycle_interval_row = ttk.Frame(auto_cycle_card)
+        auto_cycle_interval_row.pack(anchor="w", padx=6, pady=(0, 4))
+        make_label(
+            auto_cycle_interval_row,
+            "Restart every",
+            font=("Segoe UI", 9, "bold"),
+            color=palette["mutedForeground"],
+        ).pack(side="left", padx=(0, 8))
+        auto_cycle_minutes_spinbox = ttk.Spinbox(
+            auto_cycle_interval_row,
+            from_=1,
+            to=1_440,
+            increment=1,
+            width=8,
+            textvariable=tx_auto_cycle_minutes_var,
+            state="disabled",
+        )
+        auto_cycle_minutes_spinbox.pack(side="left")
+        make_label(
+            auto_cycle_interval_row,
+            "minutes",
+            font=("Segoe UI", 9, "normal"),
+            color=palette["mutedForeground"],
+        ).pack(side="left", padx=(8, 0))
+
+        def update_auto_cycle_controls() -> None:
+            auto_cycle_minutes_spinbox.configure(
+                state="normal" if tx_auto_cycle_enabled_var.get() else "disabled"
+            )
+            update_auto_cycle_schedule()
+
+        update_auto_cycle_controls()
+        make_label(
+            auto_cycle_card,
+            variable=tx_auto_cycle_status_var,
+            font=("Segoe UI", 9, "normal"),
+            color=palette["mutedForeground"],
+            wraplength=860,
+        ).pack(anchor="w", padx=6, pady=(6, 0))
 
         fade_card = make_card(advanced_container, padding=16)
         fade_card.pack(fill="x", pady=(0, 12))
