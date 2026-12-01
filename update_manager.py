@@ -197,7 +197,7 @@ def check_for_update() -> UpdateInfo | None:
         if name == "multiv-update.json":
             stable_manifest_asset = asset
             continue
-        match = re.fullmatch(r"multiv-update-([0-9]+)-a([0-9]+)\\.json", name)
+        match = re.fullmatch(r"multiv-update-([0-9]+)-a([0-9]+)\.json", name)
         if match:
             immutable_manifests.append(
                 (int(match.group(1)), int(match.group(2)), asset)
