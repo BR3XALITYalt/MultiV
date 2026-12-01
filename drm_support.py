@@ -928,11 +928,6 @@ def write_drm_station_config(
         f"id = 0x{service_id_value:06X}",
         f"language = {_toml_string(selected_language)}",
         f"programme_type = {_toml_string(selected_programme_type)}",
-        (
-            f"text = [{_toml_string(selected_description)}]"
-            if selected_description_mode == "Fixed Text" or not playlist_url
-            else "text = []"
-        ),
     ]
     if selected_iso_language:
         lines.append(f"iso_language = {_toml_string(selected_iso_language)}")
@@ -942,6 +937,11 @@ def write_drm_station_config(
         "",
         "[service.audio]",
         f'codec = "{selected_codec}"',
+        (
+            f"text = [{_toml_string(selected_description)}]"
+            if selected_description_mode == "Fixed Text" or not playlist_url
+            else "text = []"
+        ),
     ])
     if selected_codec == "he-aac":
         lines.append("core_rate = 12000")
@@ -965,6 +965,20 @@ def write_drm_station_config(
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return target
+
+
+ICY_METADATA_INTERVAL = 4_096
+
+
+def _icy_metadata_block(title: str) -> bytes:
+    """Encode one ICY StreamTitle block, including its 16-byte padding."""
+    clean_title = str(title or "").replace("\\r", " ").replace("\\n", " ").strip()
+    metadata = f"StreamTitle='{clean_title}';".encode("utf-8")
+    blocks = (len(metadata) + 15) // 16
+    if blocks > 255:
+        metadata = metadata[:255 * 16]
+        blocks = 255
+    return bytes((blocks,)) + metadata.ljust(blocks * 16, b"\\0")
 
 
 class LocalDRMPlaylistServer:
@@ -1064,18 +1078,35 @@ class LocalDRMPlaylistServer:
                     ".mp3": "audio/mpeg",
                     ".flac": "audio/flac",
                 }.get(path.suffix.casefold(), "application/octet-stream")
+                send_titles = self.headers.get("Icy-MetaData", "").strip() == "1"
+                metadata = _icy_metadata_block(path.stem) if send_titles else b""
+                metadata_blocks = size // ICY_METADATA_INTERVAL if send_titles else 0
+                response_size = size + metadata_blocks * len(metadata)
+
                 self.send_response(200)
                 self.send_header("Content-Type", content_type)
-                self.send_header("Content-Length", str(size))
+                self.send_header("Content-Length", str(response_size))
+                if send_titles:
+                    self.send_header("icy-metaint", str(ICY_METADATA_INTERVAL))
                 self.send_header("Connection", "close")
                 self.end_headers()
                 try:
                     with handle:
-                        while not owner._stopped.is_set():
-                            chunk = handle.read(64 * 1024)
-                            if not chunk:
+                        remaining = size
+                        while remaining > 0 and not owner._stopped.is_set():
+                            wanted = min(ICY_METADATA_INTERVAL, remaining)
+                            audio_chunk = bytearray()
+                            while len(audio_chunk) < wanted:
+                                chunk = handle.read(wanted - len(audio_chunk))
+                                if not chunk:
+                                    break
+                                audio_chunk.extend(chunk)
+                            if not audio_chunk:
                                 break
-                            self.wfile.write(chunk)
+                            self.wfile.write(audio_chunk)
+                            remaining -= len(audio_chunk)
+                            if send_titles and len(audio_chunk) == ICY_METADATA_INTERVAL:
+                                self.wfile.write(metadata)
                 except (BrokenPipeError, ConnectionResetError, OSError):
                     pass
                 finally:
