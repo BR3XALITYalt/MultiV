@@ -221,6 +221,7 @@ class DRMConfigurationTests(unittest.TestCase):
         self.assertEqual(len(config["service"]), 1)
         service = config["service"][0]
         self.assertEqual(service["label"], "Name Here")
+        self.assertEqual(service["text"], ["Description Here"])
         self.assertEqual(service["id"], 0x00704A)
         self.assertEqual(service["language"], "English")
         self.assertEqual(service["programme_type"], "Pop Music")
@@ -260,6 +261,23 @@ class DRMConfigurationTests(unittest.TestCase):
         self.assertEqual(maximum, {"occupancy": 2, "msc_mode": "64-QAM", "stereo": True})
         with self.assertRaises(ValueError):
             drm_quality_profile_settings("Unknown profile")
+
+    def test_writes_10khz_drm_channel_from_station_config(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = write_drm_station_config(
+                Path(folder) / "station.toml",
+                station_name="Example Radio",
+                input_device_name="default",
+                msc_mode="64-QAM",
+                occupancy=3,
+                stereo=True,
+            )
+            config = tomllib.loads(path.read_text(encoding="utf-8"))
+
+        self.assertEqual(config["channel"]["occupancy"], 3)
+        self.assertEqual(config["output"]["if_hz"], 4_900.0)
+        self.assertEqual(config["channel"]["msc_mode"], "64-QAM")
+        self.assertTrue(config["service"][0]["audio"]["stereo"])
 
     def test_writes_9khz_64qam_stereo_drm_channel(self):
         with tempfile.TemporaryDirectory() as folder:
