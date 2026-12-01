@@ -35,19 +35,27 @@ References: [FreeDV RADE](https://freedv.org/radio-autoencoder/) and [RADE C](ht
 
 ## DRM (experimental)
 
-DRM has three profiles:
+MultiV uses a fixed JMusic station preset:
 
-| Profile | Occupancy | MSC modulation | Audio |
-| --- | ---: | --- | --- |
-| Robust | 4.5 kHz | 16-QAM | Mono |
-| Quality | 9 kHz | 16-QAM | Mono |
-| Maximum quality | 9 kHz | 64-QAM | Stereo |
+| Parameter | Value |
+| --- | --- |
+| Robustness mode | A |
+| Occupancy | 9 kHz (occupancy 3) |
+| MSC | 64-QAM |
+| SDC | 16-QAM |
+| Interleaving | Long (2 s) |
+| MSC protection | B = 2, A = 0 |
+| Real IF | 4.9 kHz |
+| Output level | -15 dBFS, band-limited |
+| Service | JMusic Audio, ID 0x00704A |
+| Audio | xHE-AAC stereo |
+| Language / country | English (eng) / Vietnam (vn) |
 
-The SDC uses 16-QAM in all profiles. 64-QAM and stereo carry more data but need better reception. Maximum quality can perform worse on a weak or fading channel.
+The service text is **JMusic - Playing Top Hits Around The World!**. Input audio is normalized at -12 dBFS before encoding. The preset's station metadata and channel settings are locked in the interface.
 
-Long MSC interleaving adds about 2 seconds of delay and improves resistance to fading. Short interleaving uses about 400 ms and reduces delay.
+The selected microphone or supported playlist remains configurable. The output device and file paths from a standalone DecDRM station TOML are not used by MultiV: its bridge consumes the encoder's real-IF Float32 samples directly, then routes them to the enabled simulator outputs. SimTX uses USB with a 10 kHz bandwidth and zero audio low-cut to carry the already-generated DRM waveform.
 
-Choose xHE-AAC or HE-AAC. Use HE-AAC if the receiver does not support xHE-AAC. The encoder selects a bitrate that fits the available service capacity.
+64-QAM and stereo provide more capacity but need a stronger, cleaner channel. Long interleaving adds about 2 seconds of delay and improves resistance to fading.
 
 DRM accepts microphone input and OGG, MP3, or FLAC playlists. It does not support desktop-audio loopback. WAV and AIFF playlist entries are skipped in DRM mode.
 
