@@ -86,6 +86,8 @@ class CommandLineTests(unittest.TestCase):
                 "audio_source": "Audio playlist",
                 "playlist_sources": [str(audio_file)],
                 "playlist_loop": True,
+                "auto_cycle_enabled": True,
+                "auto_cycle_minutes": "10",
                 "allow_overlap": True,
                 "station_dbm": "42",
             }
@@ -101,6 +103,8 @@ class CommandLineTests(unittest.TestCase):
         self.assertEqual(plan["config"]["stationDbm"], 42)
         self.assertEqual(plan["audio_source"], "playlist")
         self.assertTrue(plan["playlist_loop"])
+        self.assertTrue(plan["auto_cycle_enabled"])
+        self.assertEqual(plan["auto_cycle_interval_ms"], 600_000)
         self.assertTrue(plan["config"]["allowOverlapVisitors"])
         self.assertEqual(len(plan["playlist_files"]), 1)
 
@@ -127,6 +131,8 @@ class CommandLineTests(unittest.TestCase):
         self.assertEqual(plan["config"]["mode"], "USB")
         self.assertEqual(plan["config"]["stationDbm"], 30)
         self.assertFalse(plan["config"]["allowOverlapVisitors"])
+        self.assertFalse(plan["auto_cycle_enabled"])
+        self.assertEqual(plan["auto_cycle_interval_ms"], 0)
         self.assertEqual(plan["audio_source"], "mic")
 
     def test_cli_frequency_and_fallback_arguments_preserve_retry_order(self):
@@ -194,6 +200,109 @@ class CommandLineTests(unittest.TestCase):
                 ("7.300 MHz", 7_300_000),
             ],
         )
+
+    def test_headless_auto_cycle_restarts_after_the_configured_active_interval(self):
+        class FakeTransmitter:
+            def __init__(self):
+                self.is_busy = True
+                self.starts = []
+
+            def start(self, config, **options):
+                self.is_busy = True
+                self.starts.append((dict(config), options))
+
+        transmitter = FakeTransmitter()
+        shutdown_event = threading.Event()
+        state = {
+            "exit_code": 0,
+            "negative_reason": None,
+            "negative_count": 0,
+            "ptt_confirmed": False,
+            "frequency_index": 0,
+            "retry_pending": False,
+            "retry_candidate_index": 0,
+            "auto_cycle_deadline": None,
+            "auto_cycle_restart_pending": False,
+        }
+        plan = {
+            "config": {"rfHz": 7_250_000},
+            "base_config": {"rfHz": 7_250_000},
+            "frequency_candidates": [("7.250 MHz", 7_250_000)],
+            "input_device": None,
+            "audio_source": "mic",
+            "playlist_files": [],
+            "playlist_shuffle": False,
+            "playlist_loop": False,
+            "auto_cycle_enabled": True,
+            "auto_cycle_interval_ms": 600_000,
+        }
+        common = {
+            "logger": logging.getLogger("test"),
+            "transmitter": transmitter,
+            "shutdown_event": shutdown_event,
+            "state": state,
+            "plan": plan,
+        }
+
+        _handle_event(
+            {"kind": "tx_state", "state": "transmitting"},
+            **common,
+        )
+        self.assertIsNotNone(state["auto_cycle_deadline"])
+        self.assertAlmostEqual(
+            state["auto_cycle_deadline"] - time.monotonic(),
+            600.0,
+            delta=0.5,
+        )
+
+        state["auto_cycle_restart_pending"] = True
+        transmitter.is_busy = False
+        _handle_event({"kind": "tx_state", "state": "stopped"}, **common)
+
+        self.assertFalse(state["auto_cycle_restart_pending"])
+        self.assertEqual(len(transmitter.starts), 1)
+        self.assertEqual(transmitter.starts[0][0]["rfHz"], 7_250_000)
+        self.assertFalse(shutdown_event.is_set())
+
+    def test_headless_auto_cycle_does_not_restart_after_shutdown_is_requested(self):
+        class FakeTransmitter:
+            def __init__(self):
+                self.is_busy = False
+                self.starts = []
+
+            def start(self, config, **options):
+                self.starts.append((dict(config), options))
+
+        transmitter = FakeTransmitter()
+        shutdown_event = threading.Event()
+        shutdown_event.set()
+        state = {
+            "exit_code": 0,
+            "retry_pending": False,
+            "auto_cycle_deadline": None,
+            "auto_cycle_restart_pending": True,
+        }
+        plan = {
+            "config": {"rfHz": 7_250_000},
+            "frequency_candidates": [],
+            "input_device": None,
+            "audio_source": "mic",
+            "playlist_files": [],
+            "playlist_shuffle": False,
+            "playlist_loop": False,
+        }
+
+        _handle_event(
+            {"kind": "tx_state", "state": "stopped"},
+            logger=logging.getLogger("test"),
+            transmitter=transmitter,
+            shutdown_event=shutdown_event,
+            state=state,
+            plan=plan,
+        )
+
+        self.assertEqual(transmitter.starts, [])
+        self.assertFalse(state["auto_cycle_restart_pending"])
 
     def test_headless_mode_retries_frequencies_after_server_sharing_denial(self):
         class FakeTransmitter:
