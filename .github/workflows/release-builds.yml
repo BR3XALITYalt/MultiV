@@ -448,7 +448,12 @@ jobs:
               "commit": os.environ["APP_COMMIT"],
               "assets": assets,
           }
-          Path("release-out/multiv-update.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+          manifest_text = json.dumps(manifest, indent=2) + "\n"
+          Path("release-out/multiv-update.json").write_text(manifest_text, encoding="utf-8")
+          immutable_manifest = Path(
+              "release-out", f"multiv-update-{build}-a{attempt}.json"
+          )
+          immutable_manifest.write_text(manifest_text, encoding="utf-8")
           PY
 
       - name: Publish rolling prerelease
@@ -478,8 +483,10 @@ jobs:
             release-out/MultiV-windows-x86_64.exe.sha256 \
             release-out/MultiV-linux-x86_64.AppImage \
             release-out/MultiV-linux-x86_64.AppImage.sha256 --clobber
-          # Publish the manifest only after every package URL is available.
-          gh release upload rolling --repo "$REPOSITORY" release-out/multiv-update.json --clobber
+          # Publish both immutable and compatibility manifests after the packages.
+          immutable_manifest="release-out/multiv-update-$BUILD_NUMBER-a$BUILD_ATTEMPT.json"
+          gh release upload rolling --repo "$REPOSITORY" \
+            "$immutable_manifest" release-out/multiv-update.json --clobber
 
           # Keep five immutable builds so clients finishing an in-flight download
           # are not affected by later rolling releases.
@@ -507,6 +514,22 @@ jobs:
           for item in assets:
               match = pattern.fullmatch(item["name"])
               if match and (int(match.group(1)), int(match.group(2))) not in keep:
+                  subprocess.run(
+                      ["gh", "release", "delete-asset", "rolling", item["name"],
+                       "--repo", repository, "--yes"],
+                      check=True,
+                  )
+
+          manifest_pattern = re.compile(r"^multiv-update-([0-9]+)-a([0-9]+)\\.json$")
+          manifest_attempts = sorted(
+              {(int(match.group(1)), int(match.group(2))) for item in assets
+               if (match := manifest_pattern.fullmatch(item["name"]))},
+              reverse=True,
+          )
+          keep_manifests = set(manifest_attempts[:5])
+          for item in assets:
+              match = manifest_pattern.fullmatch(item["name"])
+              if match and (int(match.group(1)), int(match.group(2))) not in keep_manifests:
                   subprocess.run(
                       ["gh", "release", "delete-asset", "rolling", item["name"],
                        "--repo", repository, "--yes"],
