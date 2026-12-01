@@ -581,9 +581,14 @@ def _telemetry_float(
     wire_type: int,
     format_string: str,
 ) -> float:
-    value = _first(fields, number, None)
-    if value is None:
+    entries = fields.get(number)
+    if not entries:
         return 0.0
+    actual_wire_type, value = entries[0]
+    if actual_wire_type != wire_type:
+        raise SimTxProtocolError(
+            f"SimTX telemetry field {number} uses wire type {actual_wire_type}, expected {wire_type}."
+        )
     expected_size = struct.calcsize(format_string)
     if not isinstance(value, bytes) or len(value) != expected_size:
         raise SimTxProtocolError(
