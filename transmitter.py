@@ -71,6 +71,31 @@ RECONNECT_INITIAL_DELAY_SECONDS = 1.0
 RECONNECT_MAX_DELAY_SECONDS = 15.0
 
 
+def drm_encoder_exit_error(
+    return_code: int,
+    stderr_lines: list[str],
+    stderr_finished: threading.Event,
+    *,
+    stderr_timeout: float = 2.0,
+) -> str:
+    """Return an encoder failure with stderr fully collected before formatting."""
+    if return_code == 0:
+        return ""
+
+    stderr_complete = stderr_finished.wait(timeout=max(0.0, float(stderr_timeout)))
+    details = "\n".join(stderr_lines[-12:])
+    if not details:
+        details = (
+            "The encoder produced no diagnostic text on stderr."
+            if stderr_complete
+            else "Timed out while collecting the encoder's stderr diagnostics."
+        )
+    elif not stderr_complete:
+        details += "\n(stderr collection did not reach EOF before the diagnostic timeout)"
+
+    return f"DRM encoder exited with code {return_code}. {details}"
+
+
 def reconnect_delay(attempt: int) -> float:
     """Return a bounded exponential retry delay for a network reconnect."""
     exponent = max(0, min(int(attempt) - 1, 4))
@@ -1123,6 +1148,7 @@ class TxityTransmitter:
         drm_reader_thread: threading.Thread | None = None
         drm_stderr_thread: threading.Thread | None = None
         drm_reader_finished = threading.Event()
+        drm_stderr_finished = threading.Event()
         drm_stderr_lines: list[str] = []
         drm_playlist_stop_deadline: float | None = None
         drm_playlist_stop_requested = False
@@ -1971,21 +1997,30 @@ class TxityTransmitter:
                     finally:
                         return_code = process.wait()
                         if return_code != 0 and not self._stop_event.is_set():
-                            details = "\n".join(drm_stderr_lines[-12:])
                             audio_thread_error[:] = [
-                                f"DRM encoder exited with code {return_code}."
-                                + (f" {details}" if details else "")
+                                drm_encoder_exit_error(
+                                    return_code,
+                                    drm_stderr_lines,
+                                    drm_stderr_finished,
+                                )
                             ]
                         drm_reader_finished.set()
 
                 def read_drm_stderr() -> None:
-                    assert process.stderr is not None
-                    for raw_line in process.stderr:
-                        line = raw_line.decode("utf-8", errors="replace").strip()
-                        if line:
-                            drm_stderr_lines.append(line[:500])
-                            if len(drm_stderr_lines) > 40:
-                                del drm_stderr_lines[:-40]
+                    try:
+                        assert process.stderr is not None
+                        for raw_line in process.stderr:
+                            line = raw_line.decode("utf-8", errors="replace").strip()
+                            if line:
+                                drm_stderr_lines.append(line[:500])
+                                if len(drm_stderr_lines) > 40:
+                                    del drm_stderr_lines[:-40]
+                    except Exception as exc:
+                        drm_stderr_lines.append(
+                            f"Could not collect DRM encoder stderr: {_safe_error(exc)}"
+                        )
+                    finally:
+                        drm_stderr_finished.set()
 
                 drm_reader_thread = threading.Thread(
                     target=read_drm_stdout,
