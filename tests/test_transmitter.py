@@ -33,6 +33,7 @@ from transmitter import (
     apply_nfm_transport,
     apply_rade_transport,
     TxityTransmitter,
+    drm_encoder_exit_error,
     nfm_transport_settings,
     rade_transport_settings,
     parse_rf_frequency,
@@ -46,6 +47,39 @@ from transmitter import (
 
 
 class TransmitterProtocolTests(unittest.TestCase):
+
+    def test_drm_encoder_exit_error_waits_for_stderr_capture(self):
+        stderr_lines = []
+        stderr_finished = threading.Event()
+
+        def finish_stderr():
+            time.sleep(0.02)
+            stderr_lines.append("invalid station configuration: test diagnostic")
+            stderr_finished.set()
+
+        reader = threading.Thread(target=finish_stderr)
+        reader.start()
+        try:
+            error = drm_encoder_exit_error(
+                1,
+                stderr_lines,
+                stderr_finished,
+                stderr_timeout=0.5,
+            )
+        finally:
+            reader.join(timeout=1.0)
+
+        self.assertIn("exited with code 1", error)
+        self.assertIn("invalid station configuration", error)
+
+    def test_drm_encoder_exit_error_reports_empty_stderr(self):
+        stderr_finished = threading.Event()
+        stderr_finished.set()
+
+        error = drm_encoder_exit_error(1, [], stderr_finished)
+
+        self.assertIn("produced no diagnostic text", error)
+
 
     def test_control_send_timeout_does_not_block_transmitter(self):
         release = threading.Event()
