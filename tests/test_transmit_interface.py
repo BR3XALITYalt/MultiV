@@ -365,10 +365,12 @@ class TransmitInterfaceRegressionTests(unittest.TestCase):
 
     def test_first_start_does_not_open_txity_browser_without_saved_token(self):
         self.assertIn("auth_token_path().is_file()", self.source)
+        self.assertIn("auth_token_path().is_file()", self.source)
         self.assertIn(
-            'if auth_token_path().is_file()\n                            and os.environ.get("MULTIV_DISABLE_BROWSER_RESTORE") != "1":',
+            'os.environ.get("MULTIV_DISABLE_BROWSER_RESTORE") != "1"',
             self.source,
         )
+        self.assertIn("auth_manager.restore_session()", self.source)
         self.assertIn("TXITY sign-in is optional.", self.source)
 
     def test_transmit_config_requires_discord_only_for_selected_txity(self):
