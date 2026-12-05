@@ -552,7 +552,20 @@ class TransmitInterfaceRegressionTests(unittest.TestCase):
         self.assertIn('base_delay = 60.0 if status_code == 429 else 15.0', transmitter_source)
         self.assertIn("Retry-After", transmitter_source)
 
+    def test_txity_live_status_uses_a_bounded_temp_audio_queue_and_cycle_barrier(self):
+        transmitter_source = (MAIN_FILE.parent / "transmitter.py").read_text(encoding="utf-8")
+        live_status_source = (MAIN_FILE.parent / "txity_live_status.py").read_text(encoding="utf-8")
+        self.assertIn("TXITY_STATUS_CACHE_SIZE = 10", transmitter_source)
+        self.assertIn("status_cache.put(", transmitter_source)
+        self.assertIn("status_cycle_end_marker", transmitter_source)
+        self.assertIn("wait_for_cycle_playback()", transmitter_source)
+        self.assertIn("TemporaryAudioQueue", live_status_source)
+        self.assertIn("PROPAGATION_TEST_ANNOUNCEMENT", live_status_source)
+        self.assertIn("build_propagation_test_wav", live_status_source)
+        self.assertIn("current_propagation_slot()", transmitter_source)
+
     def test_txity_live_status_is_a_supported_audio_source(self):
+
         self.assertIn('"TXITY Live Status"', self.source)
         self.assertIn('"TXITY Live Status": "txity_status"', self.source)
         transmitter_source = (MAIN_FILE.parent / "transmitter.py").read_text(encoding="utf-8")

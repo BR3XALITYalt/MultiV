@@ -1,12 +1,18 @@
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+import io
+import threading
+import wave
 from urllib.parse import parse_qs, urlsplit
 from unittest.mock import patch
 
 from txity_live_status import (
     ODDCAST_API_PARAMETERS,
     ODDCAST_API_URL,
+    TemporaryAudioQueue,
     build_live_status_announcements,
+    build_propagation_test_wav,
+    current_propagation_slot,
     synthesize_oddcast_audio,
 )
 
@@ -53,7 +59,18 @@ class LiveStatusAnnouncementTests(unittest.TestCase):
             spoken_text,
         )
 
+    def test_station_uptime_is_spoken_for_each_station(self):
+        messages = build_live_status_announcements(
+            {},
+            ["Station One", "Station Two"],
+            station_uptimes=["2h 4m", "Not reported"],
+            current_time=datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc),
+        )
+        self.assertIn("Station One has been on air for 2h 4m.", messages)
+        self.assertIn("The uptime for Station Two is not reported.", messages)
+
     def test_empty_directory_is_reported(self):
+
         messages = build_live_status_announcements(
             {},
             [],
@@ -72,7 +89,57 @@ class LiveStatusAnnouncementTests(unittest.TestCase):
         self.assertGreater(len(messages), 3)
         self.assertTrue(all(len(message) <= 500 for message in messages))
 
+    def test_temporary_audio_queue_is_bounded_fifo_and_cleans_up(self):
+        stop_event = threading.Event()
+        cache = TemporaryAudioQueue(max_items=2)
+        directory = cache.directory
+        try:
+            self.assertTrue(cache.put(b"first", suffix=".mp3", stop_event=stop_event))
+            self.assertTrue(cache.put(b"second", suffix=".wav", stop_event=stop_event, cycle_end=True))
+            self.assertEqual(cache.qsize(), 2)
+            first = cache.get(timeout=0.01)
+            self.assertIsNotNone(first)
+            first_path, first_cycle_end = first
+            self.assertFalse(first_cycle_end)
+            self.assertEqual(first_path.read_bytes(), b"first")
+            cache.release(first_path)
+
+            second = cache.get(timeout=0.01)
+            self.assertIsNotNone(second)
+            second_path, second_cycle_end = second
+            self.assertTrue(second_cycle_end)
+            self.assertEqual(second_path.suffix, ".wav")
+            self.assertEqual(second_path.read_bytes(), b"second")
+            cache.release(second_path)
+            self.assertEqual(cache.qsize(), 0)
+        finally:
+            cache.close()
+        self.assertFalse(directory.exists())
+
+    def test_propagation_sweep_is_three_mono_48khz_pcm_sweeps(self):
+        payload = build_propagation_test_wav()
+        with wave.open(io.BytesIO(payload), "rb") as wav_file:
+            self.assertEqual(wav_file.getnchannels(), 1)
+            self.assertEqual(wav_file.getsampwidth(), 2)
+            self.assertEqual(wav_file.getframerate(), 48_000)
+            self.assertEqual(
+                wav_file.getnframes(),
+                int(6 * 48_000) * 3 + int(48_000),
+            )
+            self.assertGreater(max(wav_file.readframes(1)), 0)
+
+    def test_propagation_slots_are_aligned_to_utc_half_hours(self):
+        self.assertEqual(
+            current_propagation_slot(datetime(2026, 12, 5, 12, 29, 59, tzinfo=timezone.utc)),
+            datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc),
+        )
+        self.assertEqual(
+            current_propagation_slot(datetime(2026, 12, 5, 12, 30, 0, tzinfo=timezone.utc)),
+            datetime(2026, 12, 5, 12, 30, tzinfo=timezone.utc),
+        )
+
     def test_oddcast_request_uses_direct_genc_endpoint_and_txt_query(self):
+
         mp3_data = b"\\xff\\xfb\\x90\\x64fake-mp3-data"
         with patch(
             "txity_live_status.urlopen",

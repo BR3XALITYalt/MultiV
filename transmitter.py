@@ -65,9 +65,10 @@ PLAYLIST_AUDIO_QUEUE_FRAMES = 512
 PLAYLIST_PREROLL_FRAMES = 256
 DRM_PREROLL_FRAMES = 94
 PLAYLIST_READ_FRAMES = 8_192
-TXITY_STATUS_REFRESH_SECONDS = 60.0
 TXITY_STATUS_TTS_REQUEST_INTERVAL_SECONDS = 1.5
-TXITY_STATUS_PREROLL_FRAMES = 32
+TXITY_STATUS_CACHE_SIZE = 10
+TXITY_STATUS_INITIAL_PREFETCH = 4
+TXITY_STATUS_PREROLL_FRAMES = PLAYLIST_PREROLL_FRAMES
 AUDIO_FRAME_INTERVAL_SECONDS = BATCH_SAMPLES / SAMPLE_RATE_HZ
 LIVE_AUDIO_SILENCE_GRACE_SECONDS = 0.1
 RECONNECT_INITIAL_DELAY_SECONDS = 1.0
@@ -1198,6 +1199,8 @@ class TxityTransmitter:
         last_control_generation: int | None = None
         transmission_announced = False
         transmission_announcement_lock = threading.Lock()
+        status_cycle_end_marker = object()
+        status_cycle_completed = threading.Event()
         audio_reconnect_attempt = 0
         pending_frame: Any = None
         carry = bytearray()
@@ -1502,125 +1505,300 @@ class TxityTransmitter:
 
         def start_live_status_worker() -> threading.Thread:
             def stream_live_status() -> None:
-                try:
-                    import numpy as np
-                    from txity_live_status import (
-                        fetch_live_status_announcements,
-                        synthesize_oddcast_audio,
-                    )
+                from txity_live_status import (
+                    PROPAGATION_TEST_ANNOUNCEMENT,
+                    TemporaryAudioQueue,
+                    build_propagation_test_wav,
+                    current_propagation_slot,
+                    fetch_live_status_announcements,
+                    synthesize_oddcast_audio,
+                )
 
+                status_cache = TemporaryAudioQueue(max_items=TXITY_STATUS_CACHE_SIZE)
+                producer_stop = threading.Event()
+                prefetch_ready = threading.Event()
+                producer_finished = threading.Event()
+                status_cycle_completed.clear()
+                producer_thread: threading.Thread | None = None
+
+                def retry_delay(exc: BaseException, failure_count: int) -> float:
+                    status_code = getattr(exc, "code", None)
+                    response_headers = getattr(exc, "headers", None)
+                    retry_after = (
+                        response_headers.get("Retry-After")
+                        if response_headers is not None and hasattr(response_headers, "get")
+                        else None
+                    )
+                    try:
+                        retry_seconds = float(retry_after)
+                    except (TypeError, ValueError):
+                        base_delay = 60.0 if status_code == 429 else 15.0
+                        retry_seconds = min(
+                            300.0,
+                            base_delay * (2 ** min(failure_count - 1, 3)),
+                        )
+                    return max(1.0, min(300.0, retry_seconds))
+
+                def wait_for_cycle_playback() -> bool:
+                    while not self._stop_event.is_set() and not producer_stop.is_set():
+                        if status_cycle_completed.wait(0.1):
+                            status_cycle_completed.clear()
+                            return True
+                    return False
+
+                def prefetch_live_status() -> None:
+                    next_request_at = 0.0
                     consecutive_failures = 0
+                    last_propagation_slot = current_propagation_slot()
+
+                    def cache_speech(
+                        speech_text: str,
+                        *,
+                        cycle_end: bool,
+                    ) -> bool:
+                        nonlocal next_request_at, consecutive_failures
+
+                        while (
+                            not self._stop_event.is_set()
+                            and not producer_stop.is_set()
+                        ):
+                            if not status_cache.wait_for_slot(producer_stop):
+                                return False
+
+                            wait_seconds = max(0.0, next_request_at - time.monotonic())
+                            if producer_stop.wait(wait_seconds):
+                                return False
+                            if self._stop_event.is_set():
+                                return False
+
+                            request_started = time.monotonic()
+                            try:
+                                audio_data = synthesize_oddcast_audio(speech_text)
+                            except Exception as exc:
+                                consecutive_failures += 1
+                                next_request_at = request_started + TXITY_STATUS_TTS_REQUEST_INTERVAL_SECONDS
+                                delay = retry_delay(exc, consecutive_failures)
+                                next_request_at = max(
+                                    next_request_at,
+                                    time.monotonic() + delay,
+                                )
+                                self.events.put({
+                                    "kind": "tx_log",
+                                    "text": (
+                                        "TXITY Live Status speech request failed: "
+                                        f"{_safe_error(exc)}. Retrying in {delay:.0f} seconds."
+                                    ),
+                                })
+                                if producer_stop.wait(delay):
+                                    return False
+                                continue
+
+                            next_request_at = (
+                                request_started + TXITY_STATUS_TTS_REQUEST_INTERVAL_SECONDS
+                            )
+                            if self._stop_event.is_set() or producer_stop.is_set():
+                                return False
+                            if not status_cache.put(
+                                audio_data,
+                                suffix=".mp3",
+                                stop_event=producer_stop,
+                                cycle_end=cycle_end,
+                            ):
+                                return False
+
+                            consecutive_failures = 0
+                            if status_cache.qsize() >= TXITY_STATUS_INITIAL_PREFETCH:
+                                prefetch_ready.set()
+                            self.events.put({
+                                "kind": "tx_log",
+                                "text": (
+                                    "Cached TXITY Live Status speech "
+                                    f"({status_cache.qsize()}/{TXITY_STATUS_CACHE_SIZE} files)."
+                                ),
+                            })
+                            return True
+                        return False
+
+                    try:
+                        while (
+                            not self._stop_event.is_set()
+                            and not producer_stop.is_set()
+                        ):
+                            try:
+                                # A new snapshot is fetched only after the final
+                                # speech file from the previous snapshot was sent.
+                                announcements = fetch_live_status_announcements()
+                                if not announcements:
+                                    raise RuntimeError(
+                                        "TXITY returned no live-status announcements."
+                                    )
+
+                                status_cycle_completed.clear()
+                                for index, announcement in enumerate(announcements):
+                                    if not cache_speech(
+                                        announcement,
+                                        cycle_end=index == len(announcements) - 1,
+                                    ):
+                                        return
+
+                                # Allow playback to begin even when a short
+                                # snapshot contains fewer than the target count.
+                                prefetch_ready.set()
+                                if not wait_for_cycle_playback():
+                                    return
+                                consecutive_failures = 0
+
+                                completed_slot = current_propagation_slot()
+                                if completed_slot > last_propagation_slot:
+                                    last_propagation_slot = completed_slot
+                                    status_cycle_completed.clear()
+                                    if not cache_speech(
+                                        PROPAGATION_TEST_ANNOUNCEMENT,
+                                        cycle_end=False,
+                                    ):
+                                        return
+                                    if not status_cache.wait_for_slot(producer_stop):
+                                        return
+                                    sweep_data = build_propagation_test_wav()
+                                    if not status_cache.put(
+                                        sweep_data,
+                                        suffix=".wav",
+                                        stop_event=producer_stop,
+                                        cycle_end=True,
+                                    ):
+                                        return
+                                    prefetch_ready.set()
+                                    self.events.put({
+                                        "kind": "tx_log",
+                                        "text": (
+                                            "Queued the scheduled three-sweep Blabs Radio "
+                                            "propagation test (1 Hz to 22.5 kHz)."
+                                        ),
+                                    })
+                                    if not wait_for_cycle_playback():
+                                        return
+                            except Exception as exc:
+                                consecutive_failures += 1
+                                delay = retry_delay(exc, consecutive_failures)
+                                self.events.put({
+                                    "kind": "tx_log",
+                                    "text": (
+                                        "TXITY Live Status could not refresh: "
+                                        f"{_safe_error(exc)}. Retrying in {delay:.0f} seconds."
+                                    ),
+                                })
+                                if producer_stop.wait(delay):
+                                    return
+                    finally:
+                        producer_finished.set()
+
+                def enqueue_cycle_end_marker() -> bool:
                     while not self._stop_event.is_set():
-                        cycle_started = time.monotonic()
                         try:
-                            announcements = fetch_live_status_announcements()
-                            for announcement_index, announcement in enumerate(announcements):
+                            audio_queue.put(status_cycle_end_marker, timeout=0.1)
+                            return True
+                        except queue.Full:
+                            continue
+                    return False
+
+                producer_thread = threading.Thread(
+                    target=prefetch_live_status,
+                    daemon=True,
+                    name="multiv-txity-live-status-prefetch",
+                )
+                producer_thread.start()
+
+                try:
+                    prefetch_deadline = time.monotonic() + 30.0
+                    while (
+                        not prefetch_ready.is_set()
+                        and not self._stop_event.is_set()
+                    ):
+                        if producer_finished.is_set() and status_cache.qsize() == 0:
+                            raise RuntimeError(
+                                "TXITY Live Status stopped before its first audio buffer was ready."
+                            )
+                        if time.monotonic() >= prefetch_deadline:
+                            raise TimeoutError(
+                                "TXITY Live Status did not cache its first speech files within 30 seconds."
+                            )
+                        self._stop_event.wait(0.05)
+
+                    while not self._stop_event.is_set():
+                        cached_item = status_cache.get(timeout=0.1)
+                        if cached_item is None:
+                            if producer_finished.is_set() and status_cache.qsize() == 0:
+                                break
+                            continue
+
+                        audio_path, cycle_end = cached_item
+                        try:
+                            source_rate = 0
+                            resampler = None
+                            decoded_audio = False
+                            for block_rate, block in iter_playlist_audio_blocks(
+                                str(audio_path),
+                                PLAYLIST_READ_FRAMES,
+                            ):
                                 if self._stop_event.is_set():
                                     break
-                                if announcement_index > 0 and self._stop_event.wait(
-                                    TXITY_STATUS_TTS_REQUEST_INTERVAL_SECONDS
-                                ):
-                                    break
-
-                                audio_data = synthesize_oddcast_audio(announcement)
-                                temporary_path = None
-                                try:
-                                    with tempfile.NamedTemporaryFile(
-                                        prefix="multiv-live-status-",
-                                        suffix=".mp3",
-                                        delete=False,
-                                    ) as temporary_audio:
-                                        temporary_audio.write(audio_data)
-                                        temporary_path = temporary_audio.name
-
-                                    source_rate = 0
-                                    resampler = None
-                                    decoded_audio = False
-                                    for block_rate, block in iter_playlist_audio_blocks(
-                                        temporary_path,
-                                        PLAYLIST_READ_FRAMES,
-                                    ):
-                                        if self._stop_event.is_set():
-                                            break
-                                        decoded_audio = True
-                                        if resampler is None or block_rate != source_rate:
-                                            if resampler is not None:
-                                                enqueue_pcm_samples(
-                                                    [],
-                                                    wait_for_space=True,
-                                                    flush=True,
-                                                )
-                                            source_rate = block_rate
-                                            resampler = StreamingLinearResampler(
-                                                source_rate,
-                                                SAMPLE_RATE_HZ,
-                                            )
-
-                                        mono = block.mean(axis=1, dtype=np.float32)
-                                        enqueue_pcm_samples(
-                                            resampler.process(mono),
-                                            wait_for_space=True,
-                                        )
-
-                                    if not self._stop_event.is_set():
-                                        if not decoded_audio or resampler is None:
-                                            raise RuntimeError(
-                                                "The Oddcast MP3 did not contain playable audio."
-                                            )
+                                decoded_audio = True
+                                if resampler is None or block_rate != source_rate:
+                                    if resampler is not None:
                                         enqueue_pcm_samples(
                                             [],
                                             wait_for_space=True,
                                             flush=True,
                                         )
-                                finally:
-                                    if temporary_path:
-                                        try:
-                                            Path(temporary_path).unlink(missing_ok=True)
-                                        except OSError:
-                                            pass
+                                    source_rate = block_rate
+                                    resampler = StreamingLinearResampler(
+                                        source_rate,
+                                        SAMPLE_RATE_HZ,
+                                    )
 
-                            if self._stop_event.is_set():
-                                break
-                            consecutive_failures = 0
-                            self.events.put({
-                                "kind": "tx_log",
-                                "text": "TXITY Live Status announcement completed.",
-                            })
-                            remaining = max(
-                                0.0,
-                                TXITY_STATUS_REFRESH_SECONDS
-                                - (time.monotonic() - cycle_started),
-                            )
-                            if self._stop_event.wait(remaining):
-                                break
-                        except Exception as exc:
-                            consecutive_failures += 1
-                            status_code = getattr(exc, "code", None)
-                            response_headers = getattr(exc, "headers", None)
-                            retry_after = (
-                                response_headers.get("Retry-After")
-                                if response_headers is not None and hasattr(response_headers, "get")
-                                else None
-                            )
-                            try:
-                                retry_seconds = float(retry_after)
-                            except (TypeError, ValueError):
-                                base_delay = 60.0 if status_code == 429 else 15.0
-                                retry_seconds = min(
-                                    300.0,
-                                    base_delay * (2 ** min(consecutive_failures - 1, 3)),
+                                mono = block.mean(axis=1, dtype=np.float32)
+                                enqueue_pcm_samples(
+                                    resampler.process(mono),
+                                    wait_for_space=True,
                                 )
-                            retry_seconds = max(1.0, min(300.0, retry_seconds))
+
+                            if not self._stop_event.is_set():
+                                if not decoded_audio or resampler is None:
+                                    raise RuntimeError(
+                                        f"Cached status audio is not playable: {audio_path.name}"
+                                    )
+                                enqueue_pcm_samples(
+                                    [],
+                                    wait_for_space=True,
+                                    flush=True,
+                                )
+                        except Exception as exc:
                             self.events.put({
                                 "kind": "tx_log",
                                 "text": (
-                                    "TXITY Live Status could not refresh: "
-                                    f"{_safe_error(exc)}. Retrying in {retry_seconds:.0f} seconds."
+                                    "TXITY Live Status could not decode a cached audio file: "
+                                    f"{_safe_error(exc)}."
                                 ),
                             })
-                            if self._stop_event.wait(retry_seconds):
+                        finally:
+                            status_cache.release(audio_path)
+
+                        if cycle_end and not self._stop_event.is_set():
+                            if not enqueue_cycle_end_marker():
                                 break
+                            # The producer waits here indirectly until the
+                            # transmitter confirms the marker after prior PCM.
+                            while (
+                                not self._stop_event.is_set()
+                                and not status_cycle_completed.wait(0.1)
+                            ):
+                                pass
+                            status_cycle_completed.clear()
                 finally:
+                    producer_stop.set()
+                    if producer_thread is not None and producer_thread is not threading.current_thread():
+                        producer_thread.join(timeout=2.0)
+                    status_cache.close()
                     audio_finished.set()
 
             thread = threading.Thread(
@@ -2090,7 +2268,7 @@ class TxityTransmitter:
                     if time.monotonic() >= buffer_deadline:
                         raise TimeoutError(
                             "TXITY Live Status did not produce audio within 30 seconds. "
-                            "Check the TXITY listing and LazyPy Oddcast service."
+                            "Check the TXITY listing and Oddcast service."
                         )
                     self._stop_event.wait(0.02)
                 if self._stop_event.is_set():
@@ -2446,6 +2624,10 @@ class TxityTransmitter:
                         using_silence_frame = True
                     else:
                         continue
+
+                if audio_source == "txity_status" and queued_frame is status_cycle_end_marker:
+                    status_cycle_completed.set()
+                    continue
 
                 if audio_source == "playlist":
                     frame, playlist_info = unpack_queued_audio_frame(queued_frame)
