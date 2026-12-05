@@ -24,6 +24,7 @@ from discord_auth import (
     DiscordAuthManager,
     clean_discord_user,
     clear_auth_token,
+    auth_token_path,
     format_exception_details,
     is_auth_token,
     safe_error_text,
@@ -6250,14 +6251,18 @@ def build_app() -> None:
                     auth_enabled = config.get("secureDiscordAuth") is True
                     if auth_enabled and not auth_restore_started:
                         auth_restore_started = True
-                        if os.environ.get("MULTIV_DISABLE_BROWSER_RESTORE") == "1":
-                            auth_status_var.set(
-                                "Automatic browser session restore is disabled."
-                            )
-                        else:
+                        if (
+                            auth_token_path().is_file()
+                            and os.environ.get("MULTIV_DISABLE_BROWSER_RESTORE") != "1"
+                        ):
                             account_var.set("Checking TXITY account...")
                             auth_status_var.set("Checking the saved TXITY browser session.")
                             auth_manager.restore_session()
+                        else:
+                            account_var.set("Not signed in to TXITY")
+                            auth_status_var.set(
+                                "TXITY sign-in is optional. Connect it only if you want to use the TXITY output."
+                            )
                     elif not auth_enabled:
                         auth_status_var.set(
                             "TXITY sign-in is unavailable because secure authentication is not enabled on the TXITY server."
