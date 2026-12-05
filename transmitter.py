@@ -495,7 +495,8 @@ def build_transmit_config(
     mode: str,
     station_dbm: Any,
     allow_overlap: bool,
-    auth_token: str,
+    auth_token: str | None,
+    require_auth: bool = True,
     cw_text: str = "CQ CQ DE TXITY",
     cw_wpm: Any = 18,
     cw_loop: bool = True,
@@ -540,7 +541,7 @@ def build_transmit_config(
         raise ValueError("Enter a station name before starting transmission.")
     if len(name) > 48:
         raise ValueError("Station name must be 48 characters or fewer.")
-    if not auth_token:
+    if require_auth and not auth_token:
         raise ValueError("Sign in with Discord before starting transmission.")
 
     selected_mode = str(mode or "AM").strip().upper()
@@ -636,7 +637,6 @@ def build_transmit_config(
         "stationLogoUrl": str(station_logo_url or "").strip()[:512],
         "stationDetails": str(station_details or "").strip()[:1_200],
         "stationPageLayout": str(station_page_layout or "")[:40_000],
-        "discordAuthToken": auth_token,
         "mode": server_mode,
         "sampleRate": SAMPLE_RATE_HZ,
         "stationDbm": power,
@@ -660,6 +660,9 @@ def build_transmit_config(
         "amBandwidthHz": 12_000 if selected_mode == "DRM" else am_width,
         "amPreEmphasis": False if selected_mode == "DRM" else bool(am_pre_emphasis),
     }
+    if auth_token:
+        configuration["discordAuthToken"] = auth_token
+
     if selected_mode == "DRM":
         assert selected_drm_profile is not None
         selected_drm_msc_mode = str(
