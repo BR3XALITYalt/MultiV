@@ -1910,7 +1910,7 @@ class TxityTransmitter:
                     self.client, "control_generation", None
                 )
             else:
-                announce_transmission_active("Icecast audio output is active.")
+                announce_transmission_active("Audio output is active.")
 
             if needs_audio:
                 if txity_enabled:
