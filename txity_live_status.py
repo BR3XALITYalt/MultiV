@@ -325,6 +325,40 @@ def fetch_live_status_announcements(
     )
 
 
+def batch_live_status_announcements(
+    announcements: list[str],
+    *,
+    max_chars: int = MAX_TTS_TEXT_LENGTH,
+) -> list[str]:
+    """Combine short status lines into larger requests without exceeding Oddcast's limit."""
+    limit = int(max_chars)
+    if limit < 1:
+        raise ValueError("The speech batch limit must be positive.")
+
+    batches: list[str] = []
+    current = ""
+
+    for announcement in announcements:
+        text = " ".join(str(announcement or "").split())
+        if not text:
+            continue
+        if len(text) > limit:
+            raise ValueError(
+                f"A live-status announcement exceeds the {limit}-character speech limit."
+            )
+
+        candidate = f"{current} {text}".strip()
+        if current and len(candidate) > limit:
+            batches.append(current)
+            current = text
+        else:
+            current = candidate
+
+    if current:
+        batches.append(current)
+    return batches
+
+
 def synthesize_oddcast_audio(text: str) -> bytes:
     """Fetch the generated MP3 directly from Oddcast's genC.php endpoint."""
     spoken_text = " ".join(str(text or "").split())
