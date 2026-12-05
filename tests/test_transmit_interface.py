@@ -532,6 +532,18 @@ class TransmitInterfaceRegressionTests(unittest.TestCase):
         self.assertIn('output_toggle.configure(state="normal" if connected else "disabled")', self.source)
         self.assertIn('if not connected and simtx_output_enabled_var.get():', self.source)
 
+    def test_txity_live_status_stays_visible_in_every_signal_mode(self):
+        self.assertIn("source_values = base_sources", self.source)
+        self.assertNotIn("base_sources[:-1]", self.source)
+        self.assertIn(
+            'config["mode"] == "CW" and selected_audio_source == "TXITY Live Status"',
+            self.source,
+        )
+        self.assertIn(
+            'if config.get("_txitpyMode") == "DRM" and audio_source == "txity_status":',
+            self.source,
+        )
+
     def test_txity_live_status_is_a_supported_audio_source(self):
         self.assertIn('"TXITY Live Status"', self.source)
         self.assertIn('"TXITY Live Status": "txity_status"', self.source)
