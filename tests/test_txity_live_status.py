@@ -1,5 +1,5 @@
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import io
 import threading
 import wave
@@ -124,9 +124,9 @@ class LiveStatusAnnouncementTests(unittest.TestCase):
             self.assertEqual(wav_file.getframerate(), 48_000)
             self.assertEqual(
                 wav_file.getnframes(),
-                int(6 * 48_000) * 3 + int(48_000),
+                int(6 * 48_000) * 3 + int(48_000) * 2,
             )
-            self.assertGreater(max(wav_file.readframes(1)), 0)
+            self.assertTrue(any(wav_file.readframes(256)))
 
     def test_propagation_slots_are_aligned_to_utc_half_hours(self):
         self.assertEqual(

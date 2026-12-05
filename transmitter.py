@@ -1786,14 +1786,6 @@ class TxityTransmitter:
                         if cycle_end and not self._stop_event.is_set():
                             if not enqueue_cycle_end_marker():
                                 break
-                            # The producer waits here indirectly until the
-                            # transmitter confirms the marker after prior PCM.
-                            while (
-                                not self._stop_event.is_set()
-                                and not status_cycle_completed.wait(0.1)
-                            ):
-                                pass
-                            status_cycle_completed.clear()
                 finally:
                     producer_stop.set()
                     if producer_thread is not None and producer_thread is not threading.current_thread():
