@@ -65,6 +65,8 @@ PLAYLIST_AUDIO_QUEUE_FRAMES = 512
 PLAYLIST_PREROLL_FRAMES = 256
 DRM_PREROLL_FRAMES = 94
 PLAYLIST_READ_FRAMES = 8_192
+TXITY_STATUS_REFRESH_SECONDS = 60.0
+TXITY_STATUS_PREROLL_FRAMES = 32
 AUDIO_FRAME_INTERVAL_SECONDS = BATCH_SAMPLES / SAMPLE_RATE_HZ
 LIVE_AUDIO_SILENCE_GRACE_SECONDS = 0.1
 RECONNECT_INITIAL_DELAY_SECONDS = 1.0
@@ -257,7 +259,7 @@ DEFAULT_MODE_BANDWIDTH_HZ = {
     "LSB+C": 10_000,
     "CW": 500,
 }
-SUPPORTED_AUDIO_SOURCES = ("mic", "loopback", "playlist")
+SUPPORTED_AUDIO_SOURCES = ("mic", "loopback", "playlist", "txity_status")
 
 
 def parse_rf_frequency(value: Any) -> int:
@@ -977,6 +979,8 @@ class TxityTransmitter:
         rade_mode = str(config.get("_txitpyMode") or "").upper() == "RADE"
         if drm_mode and selected_source == "loopback":
             raise ValueError("Desktop audio loopback is unavailable with DRM. Select a microphone or playlist.")
+        if drm_mode and selected_source == "txity_status":
+            raise ValueError("TXITY Live Status is unavailable in DRM mode. Select a microphone or playlist.")
         selected_playlist = collect_audio_files(playlist_files or [])
         if selected_source == "playlist" and not selected_playlist:
             raise ValueError("Add at least one supported audio file to the playlist.")
@@ -1039,7 +1043,7 @@ class TxityTransmitter:
             self._stop_event.clear()
             queue_frames = (
                 PLAYLIST_AUDIO_QUEUE_FRAMES
-                if selected_source == "playlist" or drm_mode
+                if selected_source in {"playlist", "txity_status"} or drm_mode
                 else RADE_AUDIO_QUEUE_FRAMES if rade_mode
                 else AUDIO_QUEUE_FRAMES
             )
@@ -1141,6 +1145,7 @@ class TxityTransmitter:
         loopback_stream = None
         loopback_manager = None
         playlist_thread: threading.Thread | None = None
+        status_thread: threading.Thread | None = None
         drm_process: subprocess.Popen | None = None
         drm_playlist_server: LocalDRMPlaylistServer | None = None
         drm_temp_dir = None
@@ -1486,6 +1491,115 @@ class TxityTransmitter:
                 target=stream_playlist,
                 daemon=True,
                 name="txitpy-playlist",
+            )
+            thread.start()
+            return thread
+
+
+        def start_live_status_worker() -> threading.Thread:
+            def stream_live_status() -> None:
+                try:
+                    import numpy as np
+                    from txity_live_status import (
+                        fetch_live_status_announcements,
+                        synthesize_oddcast_audio,
+                    )
+
+                    while not self._stop_event.is_set():
+                        cycle_started = time.monotonic()
+                        try:
+                            announcements = fetch_live_status_announcements()
+                            for announcement in announcements:
+                                if self._stop_event.is_set():
+                                    break
+
+                                audio_data = synthesize_oddcast_audio(announcement)
+                                temporary_path = None
+                                try:
+                                    with tempfile.NamedTemporaryFile(
+                                        prefix="multiv-live-status-",
+                                        suffix=".mp3",
+                                        delete=False,
+                                    ) as temporary_audio:
+                                        temporary_audio.write(audio_data)
+                                        temporary_path = temporary_audio.name
+
+                                    source_rate = 0
+                                    resampler = None
+                                    decoded_audio = False
+                                    for block_rate, block in iter_playlist_audio_blocks(
+                                        temporary_path,
+                                        PLAYLIST_READ_FRAMES,
+                                    ):
+                                        if self._stop_event.is_set():
+                                            break
+                                        decoded_audio = True
+                                        if resampler is None or block_rate != source_rate:
+                                            if resampler is not None:
+                                                enqueue_pcm_samples(
+                                                    [],
+                                                    wait_for_space=True,
+                                                    flush=True,
+                                                )
+                                            source_rate = block_rate
+                                            resampler = StreamingLinearResampler(
+                                                source_rate,
+                                                SAMPLE_RATE_HZ,
+                                            )
+
+                                        mono = block.mean(axis=1, dtype=np.float32)
+                                        enqueue_pcm_samples(
+                                            resampler.process(mono),
+                                            wait_for_space=True,
+                                        )
+
+                                    if not self._stop_event.is_set():
+                                        if not decoded_audio or resampler is None:
+                                            raise RuntimeError(
+                                                "The Oddcast MP3 did not contain playable audio."
+                                            )
+                                        enqueue_pcm_samples(
+                                            [],
+                                            wait_for_space=True,
+                                            flush=True,
+                                        )
+                                finally:
+                                    if temporary_path:
+                                        try:
+                                            Path(temporary_path).unlink(missing_ok=True)
+                                        except OSError:
+                                            pass
+
+                            if self._stop_event.is_set():
+                                break
+                            self.events.put({
+                                "kind": "tx_log",
+                                "text": "TXITY Live Status announcement completed.",
+                            })
+                            remaining = max(
+                                0.0,
+                                TXITY_STATUS_REFRESH_SECONDS
+                                - (time.monotonic() - cycle_started),
+                            )
+                            if self._stop_event.wait(remaining):
+                                break
+                        except Exception as exc:
+                            self.events.put({
+                                "kind": "tx_log",
+                                "text": (
+                                    "TXITY Live Status could not refresh: "
+                                    f"{_safe_error(exc)}. Retrying in 15 seconds."
+                                ),
+                            })
+                            if self._stop_event.wait(15.0):
+                                break
+                finally:
+                    audio_finished.set()
+
+            thread = threading.Thread(
+                target=stream_live_status,
+                daemon=True,
+                name="multiv-txity-live-status",
             )
             thread.start()
             return thread
@@ -1931,6 +2045,36 @@ class TxityTransmitter:
                     ),
                 })
 
+            if needs_audio and audio_source == "txity_status" and not drm_mode:
+                audio_timer_resolution = begin_windows_audio_timer_resolution()
+                status_thread = start_live_status_worker()
+                self.events.put({
+                    "kind": "tx_log",
+                    "text": "Fetching TXITY status and preparing the first Oddcast announcement.",
+                })
+                buffer_deadline = time.monotonic() + 30.0
+                while not self._stop_event.is_set():
+                    if rade_encoder is not None and rade_encoder.error:
+                        raise RuntimeError(rade_encoder.error)
+                    if audio_queue.qsize() >= TXITY_STATUS_PREROLL_FRAMES:
+                        break
+                    if audio_finished.is_set():
+                        raise RuntimeError("The TXITY Live Status audio worker stopped unexpectedly.")
+                    if time.monotonic() >= buffer_deadline:
+                        raise TimeoutError(
+                            "TXITY Live Status did not produce audio within 30 seconds. "
+                            "Check the TXITY listing and LazyPy Oddcast service."
+                        )
+                    self._stop_event.wait(0.02)
+                if self._stop_event.is_set():
+                    return
+                self.events.put({
+                    "kind": "tx_log",
+                    "text": (
+                        f"TXITY Live Status audio buffer ready: {audio_queue.qsize()} frames."
+                    ),
+                })
+
             if rade_mode and audio_source != "playlist":
                 self.events.put({
                     "kind": "tx_log",
@@ -2068,6 +2212,7 @@ class TxityTransmitter:
             source_name = "DRM30" if drm_mode else {
                 "loopback": "desktop audio",
                 "playlist": "playlist audio",
+                "txity_status": "TXITY Live Status audio",
             }.get(audio_source, "microphone audio")
             while not self._stop_event.is_set():
                 if txity_enabled:
@@ -2354,7 +2499,7 @@ class TxityTransmitter:
                         ),
                     })
                     last_audio_progress_at = progress_now
-                if audio_source in {"mic", "loopback"} and not using_silence_frame:
+                if audio_source in {"mic", "loopback", "txity_status"} and not using_silence_frame:
                     last_audio_frame_at = time.monotonic()
                 if drm_mode:
                     playlist_next_frame_deadline = next_audio_frame_deadline(
@@ -2420,6 +2565,8 @@ class TxityTransmitter:
 
                 if playlist_thread is not None and playlist_thread is not threading.current_thread():
                     playlist_thread.join(timeout=2.0)
+                if status_thread is not None and status_thread is not threading.current_thread():
+                    status_thread.join(timeout=2.0)
 
                 try:
                     rade_encoder.finish()
@@ -2525,6 +2672,8 @@ class TxityTransmitter:
                     pass
             if playlist_thread is not None and playlist_thread is not threading.current_thread():
                 playlist_thread.join(timeout=2.0)
+            if status_thread is not None and status_thread is not threading.current_thread():
+                status_thread.join(timeout=2.0)
 
             if input_stream is not None:
                 try:
