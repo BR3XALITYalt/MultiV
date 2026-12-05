@@ -224,6 +224,25 @@ def build_app() -> None:
         value = saved_tx_settings.get(key, default)
         return value if isinstance(value, bool) else default
 
+    # Existing installations skip the first-run wizard. New installations
+    # begin with no provider enabled and can configure accounts later.
+    setup_completed = saved_bool("setup_completed", bool(saved_tx_settings))
+    saved_setup_providers = saved_tx_settings.get("setup_providers")
+    if not isinstance(saved_setup_providers, list):
+        saved_setup_providers = [
+            name
+            for name, key in (
+                ("txity", "txity_output_enabled"),
+                ("simtx", "simtx_output_enabled"),
+                ("icecast", "icecast_output_enabled"),
+            )
+            if saved_bool(key, False)
+        ]
+    setup_provider_preferences = [
+        name for name in saved_setup_providers
+        if name in {"txity", "simtx", "icecast"}
+    ]
+
     fade_shape_names = {
         "0": "Smooth QSB dip",
         "1": "Linear triangle dip",
@@ -414,7 +433,7 @@ def build_app() -> None:
     tx_icecast_status_var = tk.StringVar(root, "No Icecast destinations configured.")
     tx_icecast_states: dict[str, str] = {}
     txity_output_enabled_var = tk.BooleanVar(
-        root, saved_bool("txity_output_enabled", True)
+        root, saved_bool("txity_output_enabled", False)
     )
     simtx_output_enabled_var = tk.BooleanVar(root, saved_bool("simtx_output_enabled", False))
     simtx_server_choice_var = tk.StringVar(root, saved_text("simtx_server_id", ""))
@@ -446,8 +465,11 @@ def build_app() -> None:
     simtx_station_picker: Any = None
     simtx_antenna_picker: Any = None
     icecast_output_enabled_var = tk.BooleanVar(
-        root, saved_bool("icecast_output_enabled", True)
+        root, saved_bool("icecast_output_enabled", False)
     )
+    setup_txity_provider_var = tk.BooleanVar(root, "txity" in setup_provider_preferences)
+    setup_simtx_provider_var = tk.BooleanVar(root, "simtx" in setup_provider_preferences)
+    setup_icecast_provider_var = tk.BooleanVar(root, "icecast" in setup_provider_preferences)
     tx_icecast_server_enabled_var = tk.BooleanVar(
         root, saved_bool("icecast_server_enabled", False)
     )
@@ -487,6 +509,8 @@ def build_app() -> None:
 
     def tx_settings_snapshot() -> dict[str, Any]:
         return {
+            "setup_completed": setup_completed,
+            "setup_providers": list(setup_provider_preferences),
             "station_name": tx_station_name_var.get(),
             "description": tx_description_var.get(),
             "frequency": tx_frequency_var.get(),
@@ -693,7 +717,7 @@ def build_app() -> None:
     image_cache: dict[tuple[str, int], Any] = {}
     image_loading: set[str] = set()
     image_labels: dict[str, list[tuple[ttk.Label, int, str]]] = {}
-    current_page = "transmit"
+    current_page = "transmit" if setup_completed else "gate"
     shell_frame: ttk.Frame | None = None
     content_frame: ttk.Frame | None = None
     nav_frame: ttk.Frame | None = None
@@ -1266,10 +1290,6 @@ def build_app() -> None:
 
     def navigate(page: str) -> None:
         nonlocal current_page
-        if not discord_authenticated and page not in {"discord", "settings", "transmit"}:
-            current_page = "discord"
-            build_shell()
-            return
         current_page = page
         build_shell()
 
@@ -1425,71 +1445,128 @@ def build_app() -> None:
             bind_station_card(card, station_id)
 
     def refresh_station_list() -> None:
-        if not discord_authenticated:
-            navigate("discord")
-            return
-        station_status_var.set("Refreshing station data from TXITY...")
+        station_status_var.set("Refreshing the public TXITY station directory...")
         if not station_rows:
             update_station_tree()
         client.refresh_stations()
+
+    def complete_setup(*, skip: bool = False) -> None:
+        nonlocal setup_completed, setup_provider_preferences, current_page
+        if skip:
+            setup_txity_provider_var.set(False)
+            setup_simtx_provider_var.set(False)
+            setup_icecast_provider_var.set(False)
+
+        selected_providers = []
+        if setup_txity_provider_var.get():
+            selected_providers.append("txity")
+        if setup_simtx_provider_var.get():
+            selected_providers.append("simtx")
+        if setup_icecast_provider_var.get():
+            selected_providers.append("icecast")
+
+        setup_provider_preferences = selected_providers
+        txity_output_enabled_var.set("txity" in selected_providers)
+        simtx_output_enabled_var.set(
+            "simtx" in selected_providers and simtx_account.connected
+        )
+        icecast_output_enabled_var.set("icecast" in selected_providers)
+        setup_completed = True
+        save_tx_settings_now()
+        current_page = "transmit"
+        build_shell()
 
     def show_gate(parent: ttk.Frame) -> None:
         outer = ttk.Frame(parent)
         outer.pack(fill="both", expand=True)
 
-        card = make_card(
-            outer,
-            
-            padding=24,
-        )
-        card.place(relx=0.5, rely=0.46, anchor="center", width=520)
+        card = make_card(outer, padding=26)
+        card.place(relx=0.5, rely=0.48, anchor="center", width=790)
 
         make_label(
             card,
-            "MultiV",
-            font=("Segoe UI", 30, "bold"),
-            
+            "Welcome to MultiV",
+            font=("Segoe UI", 27, "bold"),
             color=palette["accent"],
         ).pack(anchor="w")
         make_label(
             card,
-            "Connect an output",
-            font=("Segoe UI", 21, "bold"),
-        ).pack(anchor="w", pady=(14, 6))
+            "Choose your output providers",
+            font=("Segoe UI", 18, "bold"),
+        ).pack(anchor="w", pady=(14, 4))
         make_label(
             card,
-            "Connect TXITY or SimTX in Accounts to enable radio output destinations.",
+            "Select the services you plan to use. You can connect accounts and configure servers later.",
             font=("Segoe UI", 10, "normal"),
             color=palette["mutedForeground"],
-            
-            wraplength=440,
-        ).pack(anchor="w", pady=(0, 20))
+            wraplength=700,
+        ).pack(anchor="w", pady=(0, 14))
 
-        make_label(
-            card,
-            variable=account_var,
-            font=("Segoe UI", 11, "bold"),
-            
-        ).pack(anchor="w", pady=(0, 8))
-
-        status_label = make_label(
-            card,
-            variable=auth_status_var,
-            font=("Segoe UI", 10, "normal"),
-            color=palette["mutedForeground"],
-            
-            wraplength=440,
+        provider_rows = (
+            (
+                "TXITY",
+                setup_txity_provider_var,
+                "Broadcast through TXITY. A TXITY sign-in is only needed when you use this output.",
+            ),
+            (
+                "SimTX",
+                setup_simtx_provider_var,
+                "Connect to SimTX servers. You can sign in separately from Accounts after setup.",
+            ),
+            (
+                "Icecast",
+                setup_icecast_provider_var,
+                "Stream to an Icecast server. Add your server address and credentials on the Transmit page.",
+            ),
         )
-        status_label.pack(anchor="w", pady=(0, 18))
+        for title, variable, description in provider_rows:
+            provider_card = ttk.Frame(card, padding=(12, 9))
+            provider_card.pack(fill="x", pady=4)
+            ttk.Checkbutton(
+                provider_card,
+                text=title,
+                variable=variable,
+            ).pack(anchor="w")
+            make_label(
+                provider_card,
+                description,
+                font=("Segoe UI", 9, "normal"),
+                color=palette["mutedForeground"],
+                wraplength=680,
+            ).pack(anchor="w", padx=(24, 0), pady=(2, 0))
 
-        make_button(
+        make_label(
             card,
-            "Open Accounts",
-            lambda: navigate("discord"),
+            "You do not need a Discord account to finish setup or use other providers.",
+            font=("Segoe UI", 9, "normal"),
+            color=palette["mutedForeground"],
+            wraplength=700,
+        ).pack(anchor="w", pady=(12, 2))
+        make_label(
+            card,
+            "You can change this anytime after setup!",
+            font=("Segoe UI", 10, "bold"),
+            color=palette["accent"],
+        ).pack(anchor="w", pady=(0, 14))
+
+        actions = ttk.Frame(card)
+        actions.pack(fill="x")
+        make_button(
+            actions,
+            "Skip for now",
+            lambda: complete_setup(skip=True),
+            kind="normal",
+            padx=16,
+            pady=9,
+        ).pack(side="left")
+        make_button(
+            actions,
+            "Continue",
+            complete_setup,
             kind="primary",
-            padx=20,
-            pady=11,
-        ).pack(anchor="w")
+            padx=22,
+            pady=9,
+        ).pack(side="right")
 
     def create_scrollable_page(parent: ttk.Frame) -> tuple[ttk.Frame, ttk.Canvas]:
         nonlocal active_scroll_canvas
@@ -1954,11 +2031,22 @@ def build_app() -> None:
                 "Icecast configuration issue: " + "; ".join(icecast_configuration_errors)[:420]
             )
 
-        if not txity_enabled and not selected_icecast_destinations and not built_in_server_enabled:
+        txity_auth_warning = txity_enabled and not discord_authenticated
+        if txity_auth_warning:
+            if simtx_enabled or selected_icecast_destinations or built_in_server_enabled:
+                # Keep usable providers running when TXITY has not been connected.
+                txity_enabled = False
+            else:
+                raise ValueError(
+                    "TXITY sign-in is only required for TXITY transmission. "
+                    "Connect TXITY from Accounts, or disable TXITY and use SimTX or Icecast instead."
+                )
+
+        if not txity_enabled and not simtx_enabled and not selected_icecast_destinations and not built_in_server_enabled:
             detail = "; ".join(icecast_configuration_errors)
             raise ValueError(
                 detail
-                or "Enable the built-in Icecast server or add an enabled remote Icecast destination."
+                or "Enable and configure at least one output provider before starting transmission."
             )
 
         playlist_files = list(tx_playlist_files) if audio_source == "playlist" else []
@@ -2008,6 +2096,7 @@ def build_app() -> None:
             "icecast_bitrate_kbps": icecast_bitrate_kbps,
             "icecast_server_settings": dict(icecast_server_settings),
             "txity_enabled": txity_enabled,
+            "txity_auth_warning": txity_auth_warning,
             "simtx_enabled": simtx_enabled,
             "simtx_settings": simtx_settings,
             "frequency_retry_context": retry_context,
@@ -2031,7 +2120,16 @@ def build_app() -> None:
             simtx_settings=request["simtx_settings"],
         )
         live_reconfigure_state["active_request"] = request
-        tx_status_var.set("Preparing transmission...")
+        tx_status_var.set(
+            "Preparing transmission. TXITY is skipped until you sign in."
+            if request.get("txity_auth_warning")
+            else "Preparing transmission..."
+        )
+        if request.get("txity_auth_warning"):
+            client.events.put({
+                "kind": "tx_log",
+                "text": "TXITY was skipped because no TXITY account is connected; other selected outputs are starting.",
+            })
         if request["audio_source"] == "playlist":
             tx_playlist_status_var.set("Preparing playlist...")
         update_transmit_button()
@@ -2276,10 +2374,6 @@ def build_app() -> None:
                 tx_playlist_status_var.set("Stopping playlist...")
             update_transmit_button()
             return
-        if txity_output_enabled_var.get() and not discord_authenticated and not has_configured_icecast_output():
-            navigate("discord")
-            return
-
         live_reconfigure_state["request"] = None
         live_reconfigure_state["cancelled"] = False
         live_reconfigure_state["auto_cycle_restart"] = False
@@ -5675,10 +5769,8 @@ def build_app() -> None:
             shell_built = True
 
         requested = current_page
-        if not (discord_authenticated or simtx_account.connected) and requested not in {"settings", "gate", "discord"}:
-            requested = "gate"
         if requested not in page_frames:
-            requested = "transmit" if discord_authenticated else "gate"
+            requested = "transmit"
         for name, frame in page_frames.items():
             frame.pack_forget()
             if name == requested:
@@ -6393,8 +6485,10 @@ def build_app() -> None:
                     auth_status_var.set("TXITY returned an invalid Discord session.")
 
             elif kind == "auth_restore_missing":
-                account_var.set("TXITY sign-in required")
-                auth_status_var.set("No saved TXITY session was found.")
+                account_var.set("Not signed in to TXITY")
+                auth_status_var.set(
+                    "TXITY sign-in is optional. Connect it only if you want to transmit through TXITY."
+                )
                 build_shell()
 
             elif kind == "auth_signed_out":
@@ -6433,8 +6527,7 @@ def build_app() -> None:
                     auth_status_var.set(details)
 
     def periodic_station_refresh() -> None:
-        if discord_authenticated:
-            client.refresh_stations()
+        client.refresh_stations()
         root.after(60_000, periodic_station_refresh)
 
     if os.name == "nt":
