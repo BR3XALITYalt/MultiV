@@ -53,17 +53,21 @@ Packaged builds check for updates when they start. MultiV asks before installing
 
 ## Accounts
 
-Open **Accounts** to manage simulator identities. TXITY uses its official Discord sign-in flow. SimTX uses device authorization: MultiV opens the SimTX approval page, displays a one-time code, and stores the rotating refresh credential in the operating-system credential manager. SimTX account access includes online-server and persistent-station discovery.
+On first launch, choose the output providers you plan to use. You can skip this step and change provider choices later on the **Transmit** page. You do not need to sign in to finish setup or use other providers.
+
+Open **Accounts** to manage simulator identities. TXITY uses its official Discord sign-in flow, but that sign-in is only required when transmitting through TXITY. SimTX uses its own device authorization: MultiV opens the SimTX approval page, displays a one-time code, and stores the rotating refresh credential in the operating-system credential manager. Icecast uses the server credentials you configure on the Transmit page.
 
 The **Transmit** page supports TXITY, SimTX, and Icecast as independent outputs. SimTX lets you choose an online server, persistent station or satellite, and antenna, then configure modulation, frequency, RF power in watts, audio gain, bandwidth, audio low-cut, and duty cycle. SimTX uses its own game ticket and TLS session; it does not depend on TXITY sign-in. MultiV reads live transmitter telemetry and sends periodic protocol pings while connected; the SimTX card displays frequency, forward power, VSWR, buffer level, and PA temperature. Live-server interoperability and long-duration stability still need validation.
 
 ## Start a transmission
 
-1. Sign in with Discord under **Accounts**.
-2. Open **Transmit**.
-3. Enter your station name, frequency, and signal type.
-4. Choose an audio source.
+1. Open **Transmit**.
+2. Enter your station name, frequency, and signal type.
+3. Choose an audio source.
+4. Enable and configure at least one output provider.
 5. Select **Start transmission**.
+
+Only sign in to the account required by the provider you actually use. TXITY needs its Discord sign-in; SimTX has a separate account flow; Icecast needs server details.
 
 MultiV uses one audio source at a time. It does not mix the microphone, desktop audio, and playlist together.
 
