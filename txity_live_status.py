@@ -9,7 +9,7 @@ import re
 import tempfile
 import threading
 import wave
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlencode
@@ -69,6 +69,7 @@ class TemporaryAudioQueue:
         )
         self.directory = Path(self._temporary_directory.name)
         self._lock = threading.Lock()
+        self._slots = threading.BoundedSemaphore(self.max_items)
         self._sequence = 0
         self._closed = False
 
@@ -77,11 +78,11 @@ class TemporaryAudioQueue:
         return self._queue.qsize()
 
     def wait_for_slot(self, stop_event: threading.Event) -> bool:
-        """Wait for space so requests are not sent when the cache is already full."""
+        """Wait for a file slot, counting queued and currently decoded files."""
         while not stop_event.is_set() and not self._closed:
-            if not self._queue.full():
+            if self._slots.acquire(timeout=0.1):
+                self._slots.release()
                 return True
-            stop_event.wait(0.1)
         return False
 
     def put(
@@ -92,7 +93,7 @@ class TemporaryAudioQueue:
         stop_event: threading.Event,
         cycle_end: bool = False,
     ) -> bool:
-        """Atomically save an audio file and enqueue its path in FIFO order."""
+        """Atomically save an audio file without exceeding the total file limit."""
         file_suffix = str(suffix).casefold()
         if file_suffix not in {".mp3", ".wav"}:
             raise ValueError("Temporary status audio must be MP3 or WAV.")
@@ -100,6 +101,14 @@ class TemporaryAudioQueue:
         if not payload:
             raise ValueError("Cannot cache an empty audio file.")
         if self._closed:
+            return False
+
+        acquired = False
+        while not stop_event.is_set() and not self._closed:
+            if self._slots.acquire(timeout=0.1):
+                acquired = True
+                break
+        if not acquired:
             return False
 
         with self._lock:
@@ -127,6 +136,7 @@ class TemporaryAudioQueue:
                         path.unlink(missing_ok=True)
                     except OSError:
                         pass
+                self._slots.release()
 
     def get(self, timeout: float = 0.2) -> tuple[Path, bool] | None:
         """Return the next cached audio file and its cycle-end flag."""
@@ -141,6 +151,7 @@ class TemporaryAudioQueue:
             audio_path.unlink(missing_ok=True)
         finally:
             self._queue.task_done()
+            self._slots.release()
 
     def close(self) -> None:
         """Remove queued files and the per-transmission temporary directory."""
@@ -158,6 +169,7 @@ class TemporaryAudioQueue:
                 pass
             finally:
                 self._queue.task_done()
+                self._slots.release()
         self._temporary_directory.cleanup()
 
 

@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 import traceback
 from pathlib import Path
 from typing import Any
@@ -1549,7 +1550,12 @@ class TxityTransmitter:
                 def prefetch_live_status() -> None:
                     next_request_at = 0.0
                     consecutive_failures = 0
-                    last_propagation_slot = current_propagation_slot()
+                    producer_started_at = datetime.now(timezone.utc)
+                    last_propagation_slot = current_propagation_slot(producer_started_at)
+                    if (
+                        producer_started_at - last_propagation_slot
+                    ).total_seconds() <= 60.0:
+                        last_propagation_slot -= timedelta(minutes=30)
 
                     def cache_speech(
                         speech_text: str,

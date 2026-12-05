@@ -89,6 +89,30 @@ class LiveStatusAnnouncementTests(unittest.TestCase):
         self.assertGreater(len(messages), 3)
         self.assertTrue(all(len(message) <= 500 for message in messages))
 
+    def test_temporary_audio_queue_limit_includes_file_being_played(self):
+        cache = TemporaryAudioQueue(max_items=2)
+        stop_event = threading.Event()
+        stopped = threading.Event()
+        try:
+            cache.put(b"first", suffix=".mp3", stop_event=stop_event)
+            cache.put(b"second", suffix=".mp3", stop_event=stop_event)
+            active = cache.get(timeout=0.01)
+            self.assertIsNotNone(active)
+
+            def stop_wait():
+                stopped.wait(0.05)
+                stop_event.set()
+
+            stopper = threading.Thread(target=stop_wait)
+            stopper.start()
+            self.assertFalse(cache.wait_for_slot(stop_event))
+            stopper.join()
+            path, _cycle_end = active
+            cache.release(path)
+        finally:
+            stop_event.set()
+            cache.close()
+
     def test_temporary_audio_queue_is_bounded_fifo_and_cleans_up(self):
         stop_event = threading.Event()
         cache = TemporaryAudioQueue(max_items=2)
