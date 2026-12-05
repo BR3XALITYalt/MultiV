@@ -1166,6 +1166,7 @@ def build_app() -> None:
 
     def disconnect_discord() -> None:
         nonlocal discord_authenticated, current_page
+        active_request = live_reconfigure_state.get("active_request")
         cancel_auto_cycle_timer()
         auto_cycle_state["transmitting"] = False
         pending_live_apply = live_reconfigure_state.get("after_id")
@@ -1180,7 +1181,6 @@ def build_app() -> None:
         live_reconfigure_state["stopping"] = False
         live_reconfigure_state["cancelled"] = False
         live_reconfigure_state["auto_cycle_restart"] = False
-        active_request = live_reconfigure_state.get("active_request")
         if (
             transmitter.is_busy
             and isinstance(active_request, dict)
