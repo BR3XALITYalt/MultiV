@@ -351,6 +351,20 @@ class TransmitInterfaceRegressionTests(unittest.TestCase):
         self.assertIn('"setup_providers": list(setup_provider_preferences)', self.source)
         self.assertIn('current_page = "transmit" if setup_completed else "gate"', self.source)
 
+    def test_transmit_config_requires_discord_only_for_selected_txity(self):
+        self.assertIn(
+            'require_auth=bool(',
+            self.source,
+        )
+        self.assertIn(
+            'txity_output_enabled_var.get() and discord_authenticated',
+            self.source,
+        )
+        self.assertIn(
+            'client.auth_token if txity_output_enabled_var.get() else ""',
+            self.source,
+        )
+
     def test_browser_transmit_controls_do_not_require_discord_authentication(self):
         poll = next(
             node for node in ast.walk(self.tree)
