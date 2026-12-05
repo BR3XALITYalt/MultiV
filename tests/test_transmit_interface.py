@@ -562,6 +562,7 @@ class TransmitInterfaceRegressionTests(unittest.TestCase):
         self.assertIn('if selected_source == "txity_status" and not drm_mode', transmitter_source)
         self.assertIn('elif audio_source == "txity_status":', transmitter_source)
         self.assertIn("playlist_frame_wait_seconds(", transmitter_source)
+        self.assertIn("batch_live_status_announcements(", transmitter_source)
         self.assertIn("status_cache.put(", transmitter_source)
         self.assertIn("status_cycle_end_marker", transmitter_source)
         self.assertIn("wait_for_cycle_playback()", transmitter_source)
