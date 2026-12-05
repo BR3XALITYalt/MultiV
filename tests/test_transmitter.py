@@ -487,6 +487,30 @@ class TransmitterProtocolTests(unittest.TestCase):
                 auth_token="test-token",
             )
 
+    def test_non_txity_config_does_not_require_or_embed_discord_auth(self):
+        config = build_transmit_config(
+            station_name="Icecast Only",
+            description="No TXITY output",
+            frequency="7.250 MHz",
+            mode="AM",
+            station_dbm=40,
+            allow_overlap=False,
+            auth_token="",
+            require_auth=False,
+        )
+        self.assertNotIn("discordAuthToken", config)
+
+        with self.assertRaisesRegex(ValueError, "Discord"):
+            build_transmit_config(
+                station_name="TXITY Required",
+                description="",
+                frequency="7.250 MHz",
+                mode="AM",
+                station_dbm=40,
+                allow_overlap=False,
+                auth_token="",
+            )
+
     def test_audio_url_uses_same_authenticated_session_values(self):
         url = build_audio_socket_url("session-id", "secret-value", "token-value")
         parsed = urlparse(url)
