@@ -571,7 +571,7 @@ class TransmitInterfaceRegressionTests(unittest.TestCase):
         transmitter_source = (MAIN_FILE.parent / "transmitter.py").read_text(encoding="utf-8")
         self.assertIn('"txity_status"', transmitter_source)
         self.assertIn("def start_live_status_worker()", transmitter_source)
-        self.assertIn("synthesize_oddcast_audio(announcement)", transmitter_source)
+        self.assertIn("audio_data = synthesize_oddcast_audio(speech_text)", transmitter_source)
 
 
 
