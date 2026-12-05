@@ -1863,6 +1863,13 @@ def build_app() -> None:
         if tx_auto_cycle_enabled_var.get():
             auto_cycle_delay_ms(tx_auto_cycle_minutes_var.get())
 
+        selected_audio_source = tx_audio_source_var.get()
+        if config["mode"] == "CW" and selected_audio_source == "TXITY Live Status":
+            raise ValueError(
+                "TXITY Live Status is an audio input and cannot be used in CW mode. "
+                "Select an audio signal mode instead."
+            )
+
         if config["mode"] == "CW":
             audio_source = "mic"
         else:
@@ -1870,7 +1877,7 @@ def build_app() -> None:
                 "Desktop audio (output loopback)": "loopback",
                 "Audio playlist": "playlist",
                 "TXITY Live Status": "txity_status",
-            }.get(tx_audio_source_var.get(), "mic")
+            }.get(selected_audio_source, "mic")
 
         # Input-source validation is separate from the shared output destinations.
         if config.get("_txitpyMode") == "DRM" and audio_source == "loopback":
@@ -4799,12 +4806,9 @@ def build_app() -> None:
                 "Audio playlist",
                 "TXITY Live Status",
             )
-            selected_mode = tx_mode_var.get().strip().upper()
-            source_values = (
-                base_sources[:-1]
-                if selected_mode in {"CW", "DRM"}
-                else base_sources
-            )
+            # Keep every input method visible. Unsupported mode/source combinations
+            # are explained when the user starts the transmission.
+            source_values = base_sources
             source_picker.configure(values=source_values)
             if tx_audio_source_var.get() not in source_values:
                 tx_audio_source_var.set("Microphone / line input")
@@ -4834,7 +4838,7 @@ def build_app() -> None:
 
         make_label(
             audio_card,
-            "Choose a microphone, desktop output, playlist, or TXITY Live Status. Live Status reads the public station directory and UTC time; CW mode uses its configured message instead.",
+            "Choose a microphone, desktop output, playlist, or TXITY Live Status. Live Status reads the public station directory and UTC time. It is listed here in every mode, but cannot be used with CW or DRM.",
             font=("Segoe UI", 9, "normal"),
             color=palette["mutedForeground"],
             wraplength=850,
