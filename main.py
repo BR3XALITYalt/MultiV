@@ -1815,7 +1815,12 @@ def build_app() -> None:
             mode=tx_mode_var.get(),
             station_dbm=tx_power_var.get(),
             allow_overlap=tx_allow_overlap_var.get(),
-            auth_token=client.auth_token,
+            auth_token=(
+                client.auth_token if txity_output_enabled_var.get() else ""
+            ),
+            require_auth=bool(
+                txity_output_enabled_var.get() and discord_authenticated
+            ),
             cw_text=tx_cw_text_var.get(),
             cw_wpm=tx_cw_wpm_var.get(),
             cw_loop=tx_cw_loop_var.get(),
