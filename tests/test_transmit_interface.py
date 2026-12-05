@@ -351,6 +351,17 @@ class TransmitInterfaceRegressionTests(unittest.TestCase):
         self.assertIn('"setup_providers": list(setup_provider_preferences)', self.source)
         self.assertIn('current_page = "transmit" if setup_completed else "gate"', self.source)
 
+    def test_browser_transmit_controls_do_not_require_discord_authentication(self):
+        poll = next(
+            node for node in ast.walk(self.tree)
+            if isinstance(node, ast.FunctionDef) and node.name == "poll_web_gui_commands"
+        )
+        source = ast.get_source_segment(self.source, poll)
+        self.assertIn('if action == "start":', source)
+        self.assertIn("toggle_transmission()", source)
+        self.assertNotIn("discord_authenticated", source)
+        self.assertNotIn("has_configured_icecast_output", source)
+
     def test_public_station_directory_does_not_require_txity_authentication(self):
         refresh = next(
             node for node in ast.walk(self.tree)
