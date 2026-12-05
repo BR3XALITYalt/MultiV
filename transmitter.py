@@ -66,6 +66,7 @@ PLAYLIST_PREROLL_FRAMES = 256
 DRM_PREROLL_FRAMES = 94
 PLAYLIST_READ_FRAMES = 8_192
 TXITY_STATUS_REFRESH_SECONDS = 60.0
+TXITY_STATUS_TTS_REQUEST_INTERVAL_SECONDS = 1.5
 TXITY_STATUS_PREROLL_FRAMES = 32
 AUDIO_FRAME_INTERVAL_SECONDS = BATCH_SAMPLES / SAMPLE_RATE_HZ
 LIVE_AUDIO_SILENCE_GRACE_SECONDS = 0.1
@@ -1508,12 +1509,17 @@ class TxityTransmitter:
                         synthesize_oddcast_audio,
                     )
 
+                    consecutive_failures = 0
                     while not self._stop_event.is_set():
                         cycle_started = time.monotonic()
                         try:
                             announcements = fetch_live_status_announcements()
-                            for announcement in announcements:
+                            for announcement_index, announcement in enumerate(announcements):
                                 if self._stop_event.is_set():
+                                    break
+                                if announcement_index > 0 and self._stop_event.wait(
+                                    TXITY_STATUS_TTS_REQUEST_INTERVAL_SECONDS
+                                ):
                                     break
 
                                 audio_data = synthesize_oddcast_audio(announcement)
@@ -1575,6 +1581,7 @@ class TxityTransmitter:
 
                             if self._stop_event.is_set():
                                 break
+                            consecutive_failures = 0
                             self.events.put({
                                 "kind": "tx_log",
                                 "text": "TXITY Live Status announcement completed.",
@@ -1587,14 +1594,31 @@ class TxityTransmitter:
                             if self._stop_event.wait(remaining):
                                 break
                         except Exception as exc:
+                            consecutive_failures += 1
+                            status_code = getattr(exc, "code", None)
+                            response_headers = getattr(exc, "headers", None)
+                            retry_after = (
+                                response_headers.get("Retry-After")
+                                if response_headers is not None and hasattr(response_headers, "get")
+                                else None
+                            )
+                            try:
+                                retry_seconds = float(retry_after)
+                            except (TypeError, ValueError):
+                                base_delay = 60.0 if status_code == 429 else 15.0
+                                retry_seconds = min(
+                                    300.0,
+                                    base_delay * (2 ** min(consecutive_failures - 1, 3)),
+                                )
+                            retry_seconds = max(1.0, min(300.0, retry_seconds))
                             self.events.put({
                                 "kind": "tx_log",
                                 "text": (
                                     "TXITY Live Status could not refresh: "
-                                    f"{_safe_error(exc)}. Retrying in 15 seconds."
+                                    f"{_safe_error(exc)}. Retrying in {retry_seconds:.0f} seconds."
                                 ),
                             })
-                            if self._stop_event.wait(15.0):
+                            if self._stop_event.wait(retry_seconds):
                                 break
                 finally:
                     audio_finished.set()

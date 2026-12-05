@@ -1,18 +1,20 @@
-import json
 import unittest
 from datetime import datetime, timezone
+from urllib.parse import parse_qs, urlsplit
 from unittest.mock import patch
 
 from txity_live_status import (
-    ODDCAST_REQUEST_URL,
+    ODDCAST_API_PARAMETERS,
+    ODDCAST_API_URL,
     build_live_status_announcements,
     synthesize_oddcast_audio,
 )
 
 
 class FakeResponse:
-    def __init__(self, payload: bytes):
+    def __init__(self, payload: bytes, content_type: str = "audio/mpeg"):
         self.payload = payload
+        self.headers = {"Content-Type": content_type}
 
     def __enter__(self):
         return self
@@ -70,36 +72,49 @@ class LiveStatusAnnouncementTests(unittest.TestCase):
         self.assertGreater(len(messages), 3)
         self.assertTrue(all(len(message) <= 500 for message in messages))
 
-    def test_oddcast_request_uses_captured_form_fields_and_downloads_mp3(self):
-        response_body = json.dumps(
-            {"audio_url": "/tts/assets/audio/sample.mp3"}
-        ).encode("utf-8")
+    def test_oddcast_request_uses_direct_genc_endpoint_and_txt_query(self):
+        mp3_data = b"\\xff\\xfb\\x90\\x64fake-mp3-data"
         with patch(
             "txity_live_status.urlopen",
-            side_effect=[
-                FakeResponse(response_body),
-                FakeResponse(b"fake-mp3-data"),
-            ],
+            return_value=FakeResponse(mp3_data),
         ) as mocked_urlopen:
             audio_data = synthesize_oddcast_audio("Current station count is 3.")
 
-        self.assertEqual(audio_data, b"fake-mp3-data")
-        self.assertEqual(mocked_urlopen.call_count, 2)
+        self.assertEqual(audio_data, mp3_data)
+        mocked_urlopen.assert_called_once()
+        request = mocked_urlopen.call_args.args[0]
+        parsed = urlsplit(request.full_url)
 
-        post_request = mocked_urlopen.call_args_list[0].args[0]
-        self.assertEqual(post_request.full_url, ODDCAST_REQUEST_URL)
-        self.assertEqual(
-            post_request.data,
-            b"service=Oddcast&voice=2-1-1&text=Current%20station%20count%20is%203.",
-        )
-        self.assertEqual(post_request.get_method(), "POST")
+        self.assertEqual(parsed.scheme, "https")
+        self.assertEqual(parsed.netloc, "cache-a.oddcast.com")
+        self.assertEqual(parsed.path, "/tts/genC.php")
+        self.assertEqual(request.get_method(), "GET")
+        self.assertIsNone(request.data)
 
-        audio_request = mocked_urlopen.call_args_list[1].args[0]
-        self.assertEqual(
-            audio_request.full_url,
-            "https://lazypy.ro/tts/assets/audio/sample.mp3",
-        )
-        self.assertEqual(audio_request.get_method(), "GET")
+        query = parse_qs(parsed.query, keep_blank_values=True)
+        self.assertEqual(query["TXT"], ["Current station count is 3."])
+        for key, value in ODDCAST_API_PARAMETERS.items():
+            self.assertEqual(query[key], [value])
+
+    def test_oddcast_rejects_non_audio_responses(self):
+        with patch(
+            "txity_live_status.urlopen",
+            return_value=FakeResponse(b"Service unavailable", "text/plain"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Oddcast did not return MP3 audio"):
+                synthesize_oddcast_audio("Current station count is 3.")
+
+    def test_oddcast_rejects_empty_responses(self):
+        with patch(
+            "txity_live_status.urlopen",
+            return_value=FakeResponse(b""),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "empty audio response"):
+                synthesize_oddcast_audio("Current station count is 3.")
+
+    def test_oddcast_requires_non_empty_text(self):
+        with self.assertRaisesRegex(ValueError, "speech request was empty"):
+            synthesize_oddcast_audio("   ")
 
 
 if __name__ == "__main__":

@@ -544,6 +544,14 @@ class TransmitInterfaceRegressionTests(unittest.TestCase):
             self.source,
         )
 
+    def test_txity_status_requests_are_paced_and_back_off_on_failures(self):
+        transmitter_source = (MAIN_FILE.parent / "transmitter.py").read_text(encoding="utf-8")
+        self.assertIn("TXITY_STATUS_TTS_REQUEST_INTERVAL_SECONDS = 1.5", transmitter_source)
+        self.assertIn("enumerate(announcements)", transmitter_source)
+        self.assertIn("self._stop_event.wait(", transmitter_source)
+        self.assertIn('base_delay = 60.0 if status_code == 429 else 15.0', transmitter_source)
+        self.assertIn("Retry-After", transmitter_source)
+
     def test_txity_live_status_is_a_supported_audio_source(self):
         self.assertIn('"TXITY Live Status"', self.source)
         self.assertIn('"TXITY Live Status": "txity_status"', self.source)

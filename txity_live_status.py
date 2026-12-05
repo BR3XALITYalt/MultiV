@@ -5,17 +5,23 @@ import json
 import re
 from datetime import datetime, timezone
 from typing import Any
-from urllib.parse import quote, urlencode, urljoin, urlsplit
+from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 from station_directory import BASE_URL, fetch_text, parse_users_listing
 
-ODDCAST_REQUEST_URL = "https://lazypy.ro/tts/request_tts.php"
-ODDCAST_TTS_PAGE = "https://lazypy.ro/tts/"
-ODDCAST_SERVICE = "Oddcast"
-ODDCAST_VOICE = "2-1-1"
+ODDCAST_API_URL = "https://cache-a.oddcast.com/tts/genC.php"
+ODDCAST_API_PARAMETERS = {
+    "EID": "4",
+    "LID": "1",
+    "VID": "3",
+    "EXT": "mp3",
+    "FNAME": "",
+    "ACC": "9066743",
+    "SceneID": "2770703",
+    "HTTP_ERR": "",
+}
 MAX_TTS_TEXT_LENGTH = 500
-MAX_TTS_RESPONSE_BYTES = 1_000_000
 MAX_AUDIO_RESPONSE_BYTES = 25_000_000
 HTTP_TIMEOUT_SECONDS = 20
 
@@ -127,7 +133,7 @@ def fetch_live_status_announcements(
 
 
 def synthesize_oddcast_audio(text: str) -> bytes:
-    """Request MP3 speech using the Oddcast form fields captured from LazyPy."""
+    """Fetch the generated MP3 directly from Oddcast's genC.php endpoint."""
     spoken_text = " ".join(str(text or "").split())
     if not spoken_text:
         raise ValueError("The TXITY live-status speech request was empty.")
@@ -136,74 +142,44 @@ def synthesize_oddcast_audio(text: str) -> bytes:
             f"The TXITY live-status speech segment exceeds {MAX_TTS_TEXT_LENGTH} characters."
         )
 
-    form_values = {
-        "service": ODDCAST_SERVICE,
-        "voice": ODDCAST_VOICE,
-        "text": spoken_text,
-    }
-    encoded_form = urlencode(form_values, quote_via=quote).encode("utf-8")
-    referer_values = {
-        "voice": ODDCAST_VOICE,
-        "service": ODDCAST_SERVICE,
-        "text": spoken_text,
-        "lang": "English",
-        "g": "A",
-    }
-    referer = ODDCAST_TTS_PAGE + "?" + urlencode(referer_values, quote_via=quote)
-
+    parameters = [
+        ("EID", ODDCAST_API_PARAMETERS["EID"]),
+        ("LID", ODDCAST_API_PARAMETERS["LID"]),
+        ("VID", ODDCAST_API_PARAMETERS["VID"]),
+        ("TXT", spoken_text),
+        ("EXT", ODDCAST_API_PARAMETERS["EXT"]),
+        ("FNAME", ODDCAST_API_PARAMETERS["FNAME"]),
+        ("ACC", ODDCAST_API_PARAMETERS["ACC"]),
+        ("SceneID", ODDCAST_API_PARAMETERS["SceneID"]),
+        ("HTTP_ERR", ODDCAST_API_PARAMETERS["HTTP_ERR"]),
+    ]
+    query = urlencode(parameters, quote_via=quote, safe="")
     request = Request(
-        ODDCAST_REQUEST_URL,
-        data=encoded_form,
+        f"{ODDCAST_API_URL}?{query}",
         headers={
-            "Accept": "*/*",
-            "Content-Type": "application/x-www-form-urlencoded",
-            "Origin": "https://lazypy.ro",
-            "Referer": referer,
-            "User-Agent": USER_AGENT,
-        },
-        method="POST",
-    )
-    with urlopen(request, timeout=HTTP_TIMEOUT_SECONDS) as response:
-        response_payload = response.read(MAX_TTS_RESPONSE_BYTES + 1)
-    if len(response_payload) > MAX_TTS_RESPONSE_BYTES:
-        raise RuntimeError("The Oddcast speech service returned an oversized response.")
-
-    try:
-        result = json.loads(response_payload.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise RuntimeError("The Oddcast speech service returned invalid JSON.") from exc
-    if not isinstance(result, dict):
-        raise RuntimeError("The Oddcast speech service returned an unexpected response.")
-
-    raw_audio_url = result.get("audio_url")
-    if not isinstance(raw_audio_url, str) or not raw_audio_url.strip():
-        detail = result.get("error") or result.get("message")
-        suffix = f" {str(detail)[:240]}" if detail else ""
-        raise RuntimeError("The Oddcast speech service did not return an audio URL." + suffix)
-
-    audio_url = urljoin(ODDCAST_TTS_PAGE, raw_audio_url.strip())
-    parsed_url = urlsplit(audio_url)
-    if (
-        parsed_url.scheme != "https"
-        or (parsed_url.hostname or "").casefold() not in {"lazypy.ro", "www.lazypy.ro"}
-        or not parsed_url.path.startswith("/tts/assets/audio/")
-    ):
-        raise RuntimeError("The Oddcast speech service returned an unexpected audio URL.")
-
-    audio_request = Request(
-        audio_url,
-        headers={
-            "Accept": "audio/mpeg,*/*",
-            "Referer": referer,
+            "Accept": "audio/mpeg, application/octet-stream;q=0.9, */*;q=0.8",
             "User-Agent": USER_AGENT,
         },
         method="GET",
     )
-    with urlopen(audio_request, timeout=HTTP_TIMEOUT_SECONDS) as response:
+    with urlopen(request, timeout=HTTP_TIMEOUT_SECONDS) as response:
+        headers = getattr(response, "headers", None)
+        content_type = ""
+        if headers is not None:
+            getter = getattr(headers, "get", None)
+            if callable(getter):
+                content_type = str(getter("Content-Type", "")).split(";", 1)[0].strip().lower()
         audio_data = response.read(MAX_AUDIO_RESPONSE_BYTES + 1)
 
     if len(audio_data) > MAX_AUDIO_RESPONSE_BYTES:
-        raise RuntimeError("The Oddcast speech service returned an oversized audio file.")
+        raise RuntimeError("Oddcast returned an oversized audio response.")
     if not audio_data:
-        raise RuntimeError("The Oddcast speech service returned an empty audio file.")
+        raise RuntimeError("Oddcast returned an empty audio response.")
+    if content_type.startswith("text/") or content_type in {
+        "application/json",
+        "application/xml",
+    }:
+        detail = " ".join(audio_data[:240].decode("utf-8", errors="replace").split())
+        suffix = f" Response: {detail}" if detail else ""
+        raise RuntimeError("Oddcast did not return MP3 audio." + suffix)
     return audio_data
