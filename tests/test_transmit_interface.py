@@ -335,9 +335,30 @@ class TransmitInterfaceRegressionTests(unittest.TestCase):
         self.assertIn('"txity_output_enabled": txity_output_enabled_var.get()', self.source)
         self.assertIn('"icecast_output_enabled": icecast_output_enabled_var.get()', self.source)
         self.assertIn('txity_enabled=request["txity_enabled"]', self.source)
-        self.assertIn('if txity_output_enabled_var.get() and not discord_authenticated and not has_configured_icecast_output():', self.source)
-        self.assertIn('def has_configured_icecast_output() -> bool:', self.source)
-        self.assertIn('page not in {"discord", "settings", "transmit"}', self.source)
+        self.assertIn('txity_auth_warning = txity_enabled and not discord_authenticated', self.source)
+        self.assertIn('if simtx_enabled or selected_icecast_destinations or built_in_server_enabled:', self.source)
+        self.assertNotIn('if txity_output_enabled_var.get() and not discord_authenticated and not has_configured_icecast_output():', self.source)
+        self.assertNotIn('page not in {"discord", "settings", "transmit"}', self.source)
+
+    def test_first_run_provider_setup_is_optional_and_persisted(self):
+        self.assertIn('setup_completed = saved_bool("setup_completed", bool(saved_tx_settings))', self.source)
+        self.assertIn('def complete_setup(*, skip: bool = False) -> None:', self.source)
+        self.assertIn('setup_txity_provider_var', self.source)
+        self.assertIn('setup_simtx_provider_var', self.source)
+        self.assertIn('setup_icecast_provider_var', self.source)
+        self.assertIn('"You can change this anytime after setup!"', self.source)
+        self.assertIn('lambda: complete_setup(skip=True)', self.source)
+        self.assertIn('"setup_providers": list(setup_provider_preferences)', self.source)
+        self.assertIn('current_page = "transmit" if setup_completed else "gate"', self.source)
+
+    def test_public_station_directory_does_not_require_txity_authentication(self):
+        refresh = next(
+            node for node in ast.walk(self.tree)
+            if isinstance(node, ast.FunctionDef) and node.name == "refresh_station_list"
+        )
+        source = ast.get_source_segment(self.source, refresh)
+        self.assertIn("client.refresh_stations()", source)
+        self.assertNotIn("discord_authenticated", source)
 
     def test_builtin_icecast_supports_codec_selection(self):
         self.assertIn('tx_icecast_server_format_var', self.source)
