@@ -1057,6 +1057,8 @@ def build_app() -> None:
             "copy": "normal" if has_code else "disabled",
             "cancel": "normal" if authorizing else "disabled",
         }
+        if not connected and simtx_output_enabled_var.get():
+            simtx_output_enabled_var.set(False)
         output_toggle = simtx_widgets.get("output_toggle")
         if output_toggle is not None:
             try:
@@ -4678,7 +4680,6 @@ def build_app() -> None:
             if tx_audio_device_var.get() not in tx_audio_device_ids:
                 tx_audio_device_var.set(values[0])
 
-        source_picker.bind("<<ComboboxSelected>>", lambda _event: update_audio_source_controls())
         refresh_button = make_button(
             audio_card,
             "Refresh audio devices",
