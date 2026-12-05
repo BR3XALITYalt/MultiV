@@ -10,6 +10,7 @@ from txity_live_status import (
     ODDCAST_API_PARAMETERS,
     ODDCAST_API_URL,
     TemporaryAudioQueue,
+    batch_live_status_announcements,
     build_live_status_announcements,
     build_propagation_test_wav,
     current_propagation_slot,
@@ -68,6 +69,22 @@ class LiveStatusAnnouncementTests(unittest.TestCase):
         )
         self.assertIn("Station One has been on air for 2h 4m.", messages)
         self.assertIn("The uptime for Station Two is not reported.", messages)
+
+    def test_announcements_are_batched_under_oddcast_character_limit(self):
+        messages = [
+            "Current station count is 12.",
+            "Currently listed stations include: Station One, Station Two.",
+            "Station One has been on air for 2h 4m.",
+            "Station Two has been on air for 3h 8m.",
+            "Current UTC time is 12 hours and 13 minutes Coordinated Universal Time.",
+        ]
+
+        batches = batch_live_status_announcements(messages, max_chars=100)
+
+        self.assertGreater(len(messages), len(batches))
+        self.assertTrue(all(len(batch) <= 100 for batch in batches))
+        self.assertEqual(" ".join(batches), " ".join(messages))
+
 
     def test_empty_directory_is_reported(self):
 
