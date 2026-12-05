@@ -69,7 +69,8 @@ PLAYLIST_READ_FRAMES = 8_192
 TXITY_STATUS_TTS_REQUEST_INTERVAL_SECONDS = 1.5
 TXITY_STATUS_CACHE_SIZE = 10
 TXITY_STATUS_INITIAL_PREFETCH = 4
-TXITY_STATUS_PREROLL_FRAMES = PLAYLIST_PREROLL_FRAMES
+TXITY_STATUS_AUDIO_QUEUE_FRAMES = 4_096
+TXITY_STATUS_PREROLL_FRAMES = 2_048
 AUDIO_FRAME_INTERVAL_SECONDS = BATCH_SAMPLES / SAMPLE_RATE_HZ
 LIVE_AUDIO_SILENCE_GRACE_SECONDS = 0.1
 RECONNECT_INITIAL_DELAY_SECONDS = 1.0
@@ -1048,8 +1049,10 @@ class TxityTransmitter:
                 raise RuntimeError("A transmission is already starting or active.")
             self._stop_event.clear()
             queue_frames = (
-                PLAYLIST_AUDIO_QUEUE_FRAMES
-                if selected_source in {"playlist", "txity_status"} or drm_mode
+                TXITY_STATUS_AUDIO_QUEUE_FRAMES
+                if selected_source == "txity_status" and not drm_mode
+                else PLAYLIST_AUDIO_QUEUE_FRAMES
+                if selected_source == "playlist" or drm_mode
                 else RADE_AUDIO_QUEUE_FRAMES if rade_mode
                 else AUDIO_QUEUE_FRAMES
             )
