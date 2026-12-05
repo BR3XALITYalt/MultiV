@@ -1057,6 +1057,13 @@ def build_app() -> None:
             "copy": "normal" if has_code else "disabled",
             "cancel": "normal" if authorizing else "disabled",
         }
+        output_toggle = simtx_widgets.get("output_toggle")
+        if output_toggle is not None:
+            try:
+                if output_toggle.winfo_exists():
+                    output_toggle.configure(state="normal" if connected else "disabled")
+            except tk.TclError:
+                pass
         for name, state in states.items():
             widget = simtx_widgets.get(name)
             if widget is None:
@@ -1771,12 +1778,17 @@ def build_app() -> None:
             audio_source = {
                 "Desktop audio (output loopback)": "loopback",
                 "Audio playlist": "playlist",
+                "TXITY Live Status": "txity_status",
             }.get(tx_audio_source_var.get(), "mic")
 
         # Input-source validation is separate from the shared output destinations.
         if config.get("_txitpyMode") == "DRM" and audio_source == "loopback":
             raise ValueError(
                 "Desktop audio loopback is unavailable with DRM. Select a microphone or playlist."
+            )
+        if config.get("_txitpyMode") == "DRM" and audio_source == "txity_status":
+            raise ValueError(
+                "TXITY Live Status is unavailable in DRM mode. Select a microphone or playlist."
             )
 
         txity_enabled = bool(txity_output_enabled_var.get())
@@ -2706,11 +2718,17 @@ def build_app() -> None:
             )
             title_button.pack(side="left", fill="x", expand=True)
             output_row_title_buttons[provider_name] = title_button
-            ttk.Checkbutton(
+            enabled_toggle = ttk.Checkbutton(
                 header,
                 text="Enabled",
                 variable=enabled_variable,
-            ).pack(side="right", padx=(10, 2))
+            )
+            enabled_toggle.pack(side="right", padx=(10, 2))
+            if provider_name == "simtx":
+                simtx_widgets["output_toggle"] = enabled_toggle
+                enabled_toggle.configure(
+                    state="normal" if simtx_account.connected else "disabled"
+                )
             enabled_variable.trace_add("write", provider_enabled_changed)
 
             body = ttk.Frame(row, padding=(6, 4, 6, 2))
@@ -4322,9 +4340,10 @@ def build_app() -> None:
                 "Microphone / line input",
                 "Desktop audio (output loopback)",
                 "Audio playlist",
+                "TXITY Live Status",
             ),
             state="readonly",
-            height=4,
+            height=5,
         )
         source_picker.pack(fill="x", ipady=5)
         style_tx_combobox(source_picker)
@@ -4675,8 +4694,14 @@ def build_app() -> None:
                 "Microphone / line input",
                 "Desktop audio (output loopback)",
                 "Audio playlist",
+                "TXITY Live Status",
             )
-            source_values = base_sources
+            selected_mode = tx_mode_var.get().strip().upper()
+            source_values = (
+                base_sources[:-1]
+                if selected_mode in {"CW", "DRM"}
+                else base_sources
+            )
             source_picker.configure(values=source_values)
             if tx_audio_source_var.get() not in source_values:
                 tx_audio_source_var.set("Microphone / line input")
@@ -4686,6 +4711,10 @@ def build_app() -> None:
                 device_frame.grid_remove()
                 playlist_frame.grid()
                 refresh_button.pack_forget()
+            elif selected_source == "TXITY Live Status":
+                device_frame.grid_remove()
+                playlist_frame.grid_remove()
+                refresh_button.pack_forget()
             else:
                 playlist_frame.grid_remove()
                 device_frame.grid()
@@ -4693,12 +4722,16 @@ def build_app() -> None:
                     refresh_button.pack(anchor="w", padx=6, pady=(8, 2))
                 refresh_audio_devices()
 
+        source_picker.bind(
+            "<<ComboboxSelected>>",
+            lambda _event: update_audio_source_controls(),
+        )
         tx_mode_var.trace_add("write", lambda *_args: update_audio_source_controls())
         update_audio_source_controls()
 
         make_label(
             audio_card,
-            "Choose a microphone, desktop output, or playlist. CW mode uses its configured message instead of an audio source.",
+            "Choose a microphone, desktop output, playlist, or TXITY Live Status. Live Status reads the public station directory and UTC time; CW mode uses its configured message instead.",
             font=("Segoe UI", 9, "normal"),
             color=palette["mutedForeground"],
             wraplength=850,
