@@ -1179,7 +1179,13 @@ def build_app() -> None:
         live_reconfigure_state["stopping"] = False
         live_reconfigure_state["cancelled"] = False
         live_reconfigure_state["auto_cycle_restart"] = False
-        transmitter.stop(wait=0.5)
+        active_request = live_reconfigure_state.get("active_request")
+        if (
+            transmitter.is_busy
+            and isinstance(active_request, dict)
+            and active_request.get("txity_enabled")
+        ):
+            transmitter.stop(wait=0.5)
         client.set_discord_auth(None, None)
         client.disconnect()
         discord_authenticated = False
