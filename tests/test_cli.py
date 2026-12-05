@@ -585,5 +585,13 @@ class CommandLineTests(unittest.TestCase):
             )
 
 
+    def test_txity_live_status_is_a_valid_headless_source(self):
+        args = self.parser.parse_args([
+            "--no-gui",
+            "--audio-source", "txity_status",
+        ])
+        self.assertEqual(args.audio_source, "txity_status")
+
+
 if __name__ == "__main__":
     unittest.main()

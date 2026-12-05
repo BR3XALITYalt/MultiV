@@ -34,7 +34,7 @@ from transmitter import (
 )
 
 
-AUDIO_SOURCE_CHOICES = ("mic", "loopback", "playlist")
+AUDIO_SOURCE_CHOICES = ("mic", "loopback", "playlist", "txity_status")
 
 
 def build_argument_parser() -> argparse.ArgumentParser:
@@ -293,9 +293,11 @@ def build_headless_plan(
         "desktop audio (output loopback)": "loopback",
         "desktop audio": "loopback",
         "audio playlist": "playlist",
+        "txity live status": "txity_status",
         "mic": "mic",
         "loopback": "loopback",
         "playlist": "playlist",
+        "txity_status": "txity_status",
     }
     saved_source = _setting_text(settings, "audio_source", "Microphone / line input")
     audio_source = args.audio_source or source_labels.get(saved_source.casefold(), "mic")
@@ -304,11 +306,13 @@ def build_headless_plan(
         audio_source = "mic"
     if mode == "DRM" and audio_source == "loopback":
         raise ValueError("Desktop audio loopback is unavailable with DRM. Select a microphone or playlist.")
+    if mode == "DRM" and audio_source == "txity_status":
+        raise ValueError("TXITY Live Status is unavailable in DRM mode. Select a microphone or playlist.")
 
     selected_device: int | None = None
     selected_device_name = (
         "Not used"
-        if mode == "CW" or audio_source == "playlist"
+        if mode == "CW" or audio_source in {"playlist", "txity_status"}
         else "System default"
     )
     device_request = args.audio_device or _setting_text(settings, "audio_device", "System default")
