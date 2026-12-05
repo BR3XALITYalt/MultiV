@@ -68,9 +68,9 @@ DRM_PREROLL_FRAMES = 94
 PLAYLIST_READ_FRAMES = 8_192
 TXITY_STATUS_TTS_REQUEST_INTERVAL_SECONDS = 1.5
 TXITY_STATUS_CACHE_SIZE = 10
-TXITY_STATUS_INITIAL_PREFETCH = 4
-TXITY_STATUS_AUDIO_QUEUE_FRAMES = 4_096
-TXITY_STATUS_PREROLL_FRAMES = 2_048
+TXITY_STATUS_INITIAL_PREFETCH = 1
+TXITY_STATUS_AUDIO_QUEUE_FRAMES = 1_024
+TXITY_STATUS_PREROLL_FRAMES = 96
 AUDIO_FRAME_INTERVAL_SECONDS = BATCH_SAMPLES / SAMPLE_RATE_HZ
 LIVE_AUDIO_SILENCE_GRACE_SECONDS = 0.1
 RECONNECT_INITIAL_DELAY_SECONDS = 1.0
@@ -2652,6 +2652,16 @@ class TxityTransmitter:
                             break
                         if self._stop_event.is_set():
                             break
+                elif audio_source == "txity_status":
+                    frame = queued_frame
+                    wait_seconds = playlist_frame_wait_seconds(
+                        playlist_next_frame_deadline,
+                        time.perf_counter(),
+                    )
+                    if wait_seconds > 0 and self._stop_event.wait(wait_seconds):
+                        break
+                    if self._stop_event.is_set():
+                        break
                 else:
                     frame = queued_frame
 
@@ -2718,6 +2728,11 @@ class TxityTransmitter:
                         catch_up_after_delay=True,
                     )
                 elif audio_source == "playlist":
+                    playlist_next_frame_deadline = next_audio_frame_deadline(
+                        playlist_next_frame_deadline,
+                        time.perf_counter(),
+                    )
+                elif audio_source == "txity_status":
                     playlist_next_frame_deadline = next_audio_frame_deadline(
                         playlist_next_frame_deadline,
                         time.perf_counter(),
