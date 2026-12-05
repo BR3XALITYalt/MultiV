@@ -74,6 +74,7 @@ In **Advanced settings**, you can enable a repeating transmission restart cycle.
 - **Microphone**
 - **Desktop audio** through Windows WASAPI or Linux PulseAudio/PipeWire monitor sources
 - **Playlist** from audio files or a folder
+- **TXITY Live Status** for spoken station counts, station names, live metrics, and UTC time
 
 See the [audio and playlist guide](wiki/Audio-Sources.md) for supported formats and playlist behavior.
 
