@@ -1317,7 +1317,7 @@ class TxityTransmitter:
             enqueue_transport_audio_samples(
                 samples,
                 wait_for_space=(
-                    audio_source == "playlist"
+                    audio_source in {"playlist", "txity_status"}
                     and not self._stop_event.is_set()
                 ),
                 playlist_info=playlist_info,
