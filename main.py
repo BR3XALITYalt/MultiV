@@ -6492,7 +6492,13 @@ def build_app() -> None:
                 build_shell()
 
             elif kind == "auth_signed_out":
-                transmitter.stop(wait=0.5)
+                active_request = live_reconfigure_state.get("active_request")
+                if (
+                    transmitter.is_busy
+                    and isinstance(active_request, dict)
+                    and active_request.get("txity_enabled")
+                ):
+                    transmitter.stop(wait=0.5)
                 tx_profile_initialized = False
                 clear_auth_token()
                 client.set_discord_auth(None, None)
