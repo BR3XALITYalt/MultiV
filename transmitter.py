@@ -1512,6 +1512,7 @@ class TxityTransmitter:
                 from txity_live_status import (
                     PROPAGATION_TEST_ANNOUNCEMENT,
                     TemporaryAudioQueue,
+                    batch_live_status_announcements,
                     build_propagation_test_wav,
                     current_propagation_slot,
                     fetch_live_status_announcements,
@@ -1636,7 +1637,9 @@ class TxityTransmitter:
                             try:
                                 # A new snapshot is fetched only after the final
                                 # speech file from the previous snapshot was sent.
-                                announcements = fetch_live_status_announcements()
+                                announcements = batch_live_status_announcements(
+                                    fetch_live_status_announcements()
+                                )
                                 if not announcements:
                                     raise RuntimeError(
                                         "TXITY returned no live-status announcements."
