@@ -351,6 +351,26 @@ class TransmitInterfaceRegressionTests(unittest.TestCase):
         self.assertIn('"setup_providers": list(setup_provider_preferences)', self.source)
         self.assertIn('current_page = "transmit" if setup_completed else "gate"', self.source)
 
+    def test_signing_out_of_txity_keeps_other_outputs_active(self):
+        disconnect = next(
+            node for node in ast.walk(self.tree)
+            if isinstance(node, ast.FunctionDef) and node.name == "disconnect_discord"
+        )
+        source = ast.get_source_segment(self.source, disconnect)
+        self.assertLess(
+            source.index('active_request = live_reconfigure_state.get("active_request")'),
+            source.index('live_reconfigure_state["active_request"] = None'),
+        )
+        self.assertIn('and active_request.get("txity_enabled")', source)
+
+    def test_first_start_does_not_open_txity_browser_without_saved_token(self):
+        self.assertIn("auth_token_path().is_file()", self.source)
+        self.assertIn(
+            'if auth_token_path().is_file()\n                            and os.environ.get("MULTIV_DISABLE_BROWSER_RESTORE") != "1":',
+            self.source,
+        )
+        self.assertIn("TXITY sign-in is optional.", self.source)
+
     def test_transmit_config_requires_discord_only_for_selected_txity(self):
         self.assertIn(
             'require_auth=bool(',
