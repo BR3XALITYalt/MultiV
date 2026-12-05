@@ -459,6 +459,20 @@ class TransmitInterfaceRegressionTests(unittest.TestCase):
         )
 
 
+    def test_simtx_output_checkbox_is_disabled_without_an_account(self):
+        self.assertIn('simtx_widgets["output_toggle"] = enabled_toggle', self.source)
+        self.assertIn('output_toggle.configure(state="normal" if connected else "disabled")', self.source)
+        self.assertIn('if not connected and simtx_output_enabled_var.get():', self.source)
+
+    def test_txity_live_status_is_a_supported_audio_source(self):
+        self.assertIn('"TXITY Live Status"', self.source)
+        self.assertIn('"TXITY Live Status": "txity_status"', self.source)
+        transmitter_source = (MAIN_FILE.parent / "transmitter.py").read_text(encoding="utf-8")
+        self.assertIn('"txity_status"', transmitter_source)
+        self.assertIn("def start_live_status_worker()", transmitter_source)
+        self.assertIn("synthesize_oddcast_audio(announcement)", transmitter_source)
+
+
 
 if __name__ == "__main__":
     unittest.main()
