@@ -15,7 +15,7 @@ Select **Desktop audio** and choose a Windows playback device. Desktop-audio cap
 
 Select **TXITY Live Status** to generate spoken station updates instead of using a microphone or playlist. MultiV reads the public TXITY station listing, announces the current station count and station names, reports the available client and session metrics, then reads the current UTC time.
 
-The announcement is synthesized through the LazyPy Oddcast service and refreshed once per minute while transmitting. The generated audio is sent through the enabled TXITY, SimTX, and Icecast outputs like any other selected audio source. This source is unavailable in CW and DRM modes.
+The announcement is synthesized through the LazyPy Oddcast service and refreshed once per minute while transmitting. The generated audio is sent through the enabled TXITY, SimTX, and Icecast outputs like any other selected audio source. The input-method list keeps this option visible in every signal mode, but transmission cannot start with this source selected while CW or DRM is active.
 
 ## Playlists
 
