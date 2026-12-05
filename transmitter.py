@@ -974,7 +974,7 @@ class TxityTransmitter:
     ) -> None:
         selected_source = str(audio_source or "mic").casefold()
         if selected_source not in SUPPORTED_AUDIO_SOURCES:
-            raise ValueError("Choose microphone input, desktop audio loopback, or an audio playlist.")
+            raise ValueError("Choose a microphone, desktop audio loopback, an audio playlist, or TXITY Live Status.")
         drm_mode = str(config.get("_txitpyMode") or "").upper() == "DRM"
         rade_mode = str(config.get("_txitpyMode") or "").upper() == "RADE"
         if drm_mode and selected_source == "loopback":
