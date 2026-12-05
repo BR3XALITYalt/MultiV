@@ -6055,6 +6055,14 @@ def build_app() -> None:
                         tx_status_var.set(tx_terminal_server_message)
                     else:
                         tx_status_var.set(state_text)
+                elif (
+                    state == "transmitting"
+                    and isinstance(live_reconfigure_state.get("active_request"), dict)
+                    and live_reconfigure_state["active_request"].get("txity_auth_warning")
+                ):
+                    tx_status_var.set(
+                        "Other selected outputs are active. TXITY is skipped until you sign in."
+                    )
                 else:
                     tx_status_var.set(state_text)
 
