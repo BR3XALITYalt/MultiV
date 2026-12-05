@@ -5685,7 +5685,7 @@ def build_app() -> None:
         ).pack(anchor="w", pady=(6, 0))
         make_label(
             simtx_card,
-            "This adds SimTX account access and directory discovery. The main Transmit page still uses TXITY; SimTX audio transmission is a separate integration step.",
+            "SimTX has its own output controls on the Transmit page and can be used independently of TXITY.",
             font=("Segoe UI", 9, "normal"),
             color=palette["mutedForeground"],
             wraplength=780,
