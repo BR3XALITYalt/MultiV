@@ -286,10 +286,8 @@ def build_app() -> None:
     if saved_mode == "AM (DEV)":
         saved_mode = "AM"
     tx_mode_var = tk.StringVar(root, saved_mode)
-    tx_mode_display_var = tk.StringVar(
-        root,
-        "DRM" if saved_mode == "DRM" else saved_mode,
-    )
+    # The visible picker and the transmit request must share one source of truth.
+    tx_mode_display_var = tx_mode_var
     tx_mode_help_var = tk.StringVar(root, "AM uses a carrier with upper and lower sidebands.")
     tx_drm_service_label_var = tk.StringVar(root, saved_text("drm_service_label", "Name Here"))
     if tx_drm_service_label_var.get().strip().casefold() in {"", "jmusic audio", "blabs"}:
