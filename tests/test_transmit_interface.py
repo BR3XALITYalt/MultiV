@@ -50,6 +50,10 @@ class TransmitInterfaceRegressionTests(unittest.TestCase):
         self.assertTrue(loops)
         self.assertLess(min(node.lineno for node in after_calls), min(node.lineno for node in loops))
 
+    def test_signal_mode_picker_shares_the_transmit_mode_variable(self):
+        self.assertIn("tx_mode_display_var = tx_mode_var", self.source)
+        self.assertNotIn("tx_mode_display_var = tk.StringVar(", self.source)
+
     def test_txity_status_is_scoped_to_the_active_txity_output(self):
         apply_status = next(
             node for node in ast.walk(self.tree)
