@@ -634,6 +634,7 @@ def build_transmit_config(
     short_description = str(description or "").strip()[:180]
     configuration = {
         "type": "config",
+        "_txitpyMode": selected_mode,
         "rfHz": server_frequency_hz,
         "stationName": name,
         "stationDescription": short_description,
@@ -982,8 +983,11 @@ class TxityTransmitter:
         selected_source = str(audio_source or "mic").casefold()
         if selected_source not in SUPPORTED_AUDIO_SOURCES:
             raise ValueError("Choose a microphone, desktop audio loopback, an audio playlist, or TXITY Live Status.")
-        drm_mode = str(config.get("_txitpyMode") or "").upper() == "DRM"
-        rade_mode = str(config.get("_txitpyMode") or "").upper() == "RADE"
+        signal_mode = str(
+            config.get("_txitpyMode") or config.get("mode") or "AM"
+        ).strip().upper()
+        drm_mode = signal_mode == "DRM"
+        rade_mode = signal_mode == "RADE"
         if drm_mode and selected_source == "loopback":
             raise ValueError("Desktop audio loopback is unavailable with DRM. Select a microphone or playlist.")
         if drm_mode and selected_source == "txity_status":
@@ -1144,11 +1148,21 @@ class TxityTransmitter:
         import websocket
 
         system_awake_handle = begin_windows_system_awake()
-        mode = str(config.get("mode", "AM")).upper()
-        drm_mode = str(config.get("_txitpyMode") or "").upper() == "DRM"
-        nfm_mode = str(config.get("_txitpyMode") or "").upper() == "NFM"
-        rade_mode = str(config.get("_txitpyMode") or "").upper() == "RADE"
-        needs_audio = mode != "CW"
+        mode = str(config.get("mode", "AM")).strip().upper()
+        signal_mode = str(
+            config.get("_txitpyMode") or mode or "AM"
+        ).strip().upper()
+        drm_mode = signal_mode == "DRM"
+        nfm_mode = signal_mode == "NFM"
+        rade_mode = signal_mode == "RADE"
+        needs_audio = signal_mode != "CW"
+        self.events.put({
+            "kind": "tx_log",
+            "text": (
+                f"Signal mode: {signal_mode} (TXITY transport: {mode}; "
+                f"FreeDV RADE encoder: {'enabled' if rade_mode else 'disabled'})."
+            ),
+        })
         audio_socket = None
         input_stream = None
         loopback_stream = None
