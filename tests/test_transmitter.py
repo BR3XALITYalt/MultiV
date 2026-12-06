@@ -363,7 +363,7 @@ class TransmitterProtocolTests(unittest.TestCase):
         expected = {
             "type", "rfHz", "stationName", "stationDescription",
             "stationShortDescription", "stationLogoUrl", "stationDetails",
-            "stationPageLayout", "discordAuthToken", "mode", "sampleRate",
+            "stationPageLayout", "discordAuthToken", "_txitpyMode", "mode", "sampleRate",
             "stationDbm", "fadeMs", "fadeMinDbm", "fadeShape",
             "allowOverlapVisitors", "cwText", "cwWpm", "cwLoop",
             "agcEnabled", "agcTarget", "micGainDb", "bassDb", "trebleDb",
@@ -374,6 +374,7 @@ class TransmitterProtocolTests(unittest.TestCase):
         self.assertEqual(config["rfHz"], 7_250_000)
         self.assertEqual(config["sampleRate"], 48_000)
         self.assertEqual(config["mode"], "USB")
+        self.assertEqual(config["_txitpyMode"], "USB")
         self.assertTrue(config["allowOverlapVisitors"])
         self.assertEqual(config["fadeMs"], 0)
         self.assertTrue(config["agcEnabled"])
@@ -632,6 +633,19 @@ class TransmitterProtocolTests(unittest.TestCase):
         self.assertEqual(config["_txitpyDrmIsoCountry"], "vn")
         self.assertEqual(config["_txitpyDrmAudioCodec"], "xHE-AAC")
         self.assertEqual(config["_txitpyDrmInterleaving"], "long")
+
+    def test_am_mode_is_explicitly_not_rade(self):
+        config = build_transmit_config(
+            station_name="Example AM",
+            description="AM mode test",
+            frequency="7.250 MHz",
+            mode="AM",
+            station_dbm=40,
+            allow_overlap=False,
+            auth_token="test-token",
+        )
+        self.assertEqual(config["_txitpyMode"], "AM")
+        self.assertEqual(config["mode"], "AM")
 
     def test_removed_am_dev_mode_is_rejected(self):
         self.assertNotIn("AM (DEV)", SUPPORTED_MODES)
