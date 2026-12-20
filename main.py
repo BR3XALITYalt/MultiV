@@ -2679,7 +2679,7 @@ def build_app() -> None:
             return entry
 
         def style_tx_combobox(widget: ttk.Combobox) -> None:
-            # Keep the native Sun Valley combobox layout and states.
+            # Keep the native themed combobox layout and states for the blue Material theme.
             widget.configure(font=("Segoe UI", 10))
             widget.bind("<MouseWheel>", scroll_active_canvas)
             widget.bind("<Button-4>", lambda event: scroll_active_canvas(event, -1))

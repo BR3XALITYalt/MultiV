@@ -1,31 +1,36 @@
-"""MultiV ttkbootstrap theme setup using the existing Sun Valley palette."""
+"""MultiV ttkbootstrap theme setup using a blue Material palette.
+
+The desktop palette follows Material Design 3 blue roles: a strong blue
+primary for actions and focus, pale blue containers for secondary surfaces,
+and neutral surfaces that keep status values easy to scan.
+"""
 
 from __future__ import annotations
 
 
 def _multiv_palette(mode: str) -> dict[str, str]:
-    """Return MultiV's light or dark palette, retaining the previous Sun Valley colors."""
+    """Return MultiV's light or dark Material palette."""
     if mode == "dark":
         return {
-            "background": "#1c1c1c",
-            "foreground": "#fafafa",
-            "mutedForeground": "#595959",
-            "accent": "#57c8ff",
-            "selectionBackground": "#2f60d8",
+            "background": "#131314",
+            "foreground": "#e3e3e3",
+            "mutedForeground": "#c4c7c5",
+            "accent": "#a8c7fa",
+            "selectionBackground": "#0842a0",
             "selectionForeground": "#ffffff",
-            "outline": "#595959",
-            "outlineVariant": "#595959",
+            "outline": "#8e918f",
+            "outlineVariant": "#5f6368",
         }
     if mode == "light":
         return {
-            "background": "#fafafa",
-            "foreground": "#1c1c1c",
-            "mutedForeground": "#a0a0a0",
-            "accent": "#005fb8",
-            "selectionBackground": "#2f60d8",
-            "selectionForeground": "#ffffff",
-            "outline": "#a0a0a0",
-            "outlineVariant": "#a0a0a0",
+            "background": "#f8fafd",
+            "foreground": "#1f1f1f",
+            "mutedForeground": "#444746",
+            "accent": "#0b57d0",
+            "selectionBackground": "#d3e3fd",
+            "selectionForeground": "#041e49",
+            "outline": "#747775",
+            "outlineVariant": "#c4c7c5",
         }
     raise ValueError("Theme mode must be 'light' or 'dark'.")
 
@@ -36,20 +41,20 @@ def register_ttkbootstrap_themes():
 
     theme = ttk.Theme(
         name="multiv",
-        primary="#57c8ff",
-        secondary="#404040",
-        success="#107c10",
-        info="#57c8ff",
-        warning="#ffb900",
-        danger="#d13438",
-        neutral="#404040",
+        primary="#0b57d0",
+        secondary="#d3e3fd",
+        success="#146c2e",
+        info="#1a73e8",
+        warning="#f9ab00",
+        danger="#b3261e",
+        neutral="#747775",
         light={
-            "background": "#fafafa",
-            "foreground": "#1c1c1c",
+            "background": "#f8fafd",
+            "foreground": "#1f1f1f",
         },
         dark={
-            "background": "#1c1c1c",
-            "foreground": "#fafafa",
+            "background": "#131314",
+            "foreground": "#e3e3e3",
         },
     )
     return theme.register()

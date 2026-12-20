@@ -26,41 +26,42 @@ class RecordingRoot:
 
 
 class MultiVThemeTests(unittest.TestCase):
-    def test_palette_preserves_sun_valley_colors(self):
+    def test_palette_uses_blue_material_colors(self):
         dark = _multiv_palette("dark")
         light = _multiv_palette("light")
-        self.assertEqual(dark["background"], "#1c1c1c")
-        self.assertEqual(dark["foreground"], "#fafafa")
-        self.assertEqual(dark["accent"], "#57c8ff")
-        self.assertEqual(dark["selectionBackground"], "#2f60d8")
-        self.assertEqual(dark["mutedForeground"], "#595959")
-        self.assertEqual(dark["outline"], "#595959")
-        self.assertEqual(light["background"], "#fafafa")
-        self.assertEqual(light["foreground"], "#1c1c1c")
-        self.assertEqual(light["accent"], "#005fb8")
-        self.assertEqual(light["mutedForeground"], "#a0a0a0")
-        self.assertEqual(light["outline"], "#a0a0a0")
+        self.assertEqual(dark["background"], "#131314")
+        self.assertEqual(dark["foreground"], "#e3e3e3")
+        self.assertEqual(dark["accent"], "#a8c7fa")
+        self.assertEqual(dark["selectionBackground"], "#0842a0")
+        self.assertEqual(dark["mutedForeground"], "#c4c7c5")
+        self.assertEqual(dark["outline"], "#8e918f")
+        self.assertEqual(light["background"], "#f8fafd")
+        self.assertEqual(light["foreground"], "#1f1f1f")
+        self.assertEqual(light["accent"], "#0b57d0")
+        self.assertEqual(light["selectionBackground"], "#d3e3fd")
+        self.assertEqual(light["mutedForeground"], "#444746")
+        self.assertEqual(light["outline"], "#747775")
 
     def test_unknown_theme_is_rejected(self):
         with self.assertRaises(ValueError):
             apply_ttkbootstrap_theme(None, RecordingStyle(), "automatic")
 
-    def test_registers_sun_valley_compatible_light_dark_theme_family(self):
+    def test_registers_blue_material_light_dark_theme_family(self):
         theme = Mock()
         with patch("ttkbootstrap.Theme", return_value=theme) as theme_factory:
             result = register_ttkbootstrap_themes()
 
         theme_factory.assert_called_once_with(
             name="multiv",
-            primary="#57c8ff",
-            secondary="#404040",
-            success="#107c10",
-            info="#57c8ff",
-            warning="#ffb900",
-            danger="#d13438",
-            neutral="#404040",
-            light={"background": "#fafafa", "foreground": "#1c1c1c"},
-            dark={"background": "#1c1c1c", "foreground": "#fafafa"},
+            primary="#0b57d0",
+            secondary="#d3e3fd",
+            success="#146c2e",
+            info="#1a73e8",
+            warning="#f9ab00",
+            danger="#b3261e",
+            neutral="#747775",
+            light={"background": "#f8fafd", "foreground": "#1f1f1f"},
+            dark={"background": "#131314", "foreground": "#e3e3e3"},
         )
         theme.register.assert_called_once_with()
         self.assertIs(result, theme.register.return_value)
@@ -70,8 +71,17 @@ class MultiVThemeTests(unittest.TestCase):
         root = RecordingRoot()
         palette = apply_ttkbootstrap_theme(root, style, "dark")
         self.assertEqual(style.active_theme, "multiv-dark")
-        self.assertEqual(root.options["background"], "#1c1c1c")
-        self.assertEqual(palette["accent"], "#57c8ff")
+        self.assertEqual(root.options["background"], "#131314")
+        self.assertEqual(palette["accent"], "#a8c7fa")
+
+    def test_browser_panel_uses_single_blue_material_stylesheet(self):
+        import web_gui
+
+        for page in (web_gui.LOGIN_HTML, web_gui.DASHBOARD_HTML):
+            self.assertEqual(page.count("<style>"), 1)
+            self.assertIn("--primary:#0b57d0", page)
+            self.assertNotIn("color-scheme: dark", page)
+            self.assertNotIn("Lexend", page)
 
     def test_ttkbootstrap_style_uses_its_supported_constructor(self):
         source = (Path(__file__).resolve().parents[1] / "main.py").read_text(encoding="utf-8")

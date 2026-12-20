@@ -27,7 +27,7 @@ Call the application **MultiV**. Use **TXITY** for the service, website, station
 
 ## Interface rules
 
-- Use ttkbootstrap for standard interface widgets and its themed Tk equivalents for the scroll canvas, listboxes, multiline text editor, menus, and secondary windows. Keep the existing Sun Valley-compatible light/dark color values in the custom MultiV themes. Use classic Tk widgets only where ttkbootstrap has no compatible equivalent.
+- Use ttkbootstrap for standard interface widgets and its themed Tk equivalents for the scroll canvas, listboxes, multiline text editor, menus, and secondary windows. Use the blue Material Design 3 palette in the custom MultiV themes: primary `#0B57D0`, primary container `#D3E3FD` with text `#041E49`, light page `#F8FAFD`, dark page `#131314`, and dark primary `#A8C7FA`. Do not restore the old Sun Valley colors. Use classic Tk widgets only where ttkbootstrap has no compatible equivalent.
 - Keep the browser panel consistent with its current layout. Add gradients, animation, activity indicators, or panels only when they serve a documented purpose.
 - Follow the ENERGY, RHYTHM, and MOTION dials in [DESIGN.md](DESIGN.md). Record the reason for any major visual change.
 - Make controls keyboard-accessible. Give each input a visible label, keep focus visible, and maintain readable contrast. Do not use color as the only status indicator.

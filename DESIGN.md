@@ -14,7 +14,7 @@ MultiV is a multi-source, multi-stream client for virtual radio simulators. User
 
 ### Visual system
 
-- **Theme:** Use ttkbootstrap for standard controls and its themed Canvas, Listbox, Text, Menu, and Toplevel classes. Keep the existing Sun Valley light/dark color values in MultiV's custom ttkbootstrap themes.
+- **Theme:** Use ttkbootstrap for standard controls and its themed Canvas, Listbox, Text, Menu, and Toplevel classes. Use the blue Material Design 3 palette in MultiV's custom ttkbootstrap themes and the browser panel: primary `#0B57D0`, primary container `#D3E3FD` with text `#041E49`, light page `#F8FAFD`, dark page `#131314`, and dark primary `#A8C7FA`. The previous Sun Valley colors and the appended black-and-white browser override gave the app inconsistent, low-contrast surfaces, so both interfaces now share one blue Material theme.
 - **Dark theme:** Keep the layout and information hierarchy the same in both themes. Change surface and text colors, not page structure.
 - **Typography:** Use Segoe UI. Use size and weight to establish hierarchy.
 - **Panels:** Use rectangular panels to group related controls or station records. Keep unrelated content on the page surface.
